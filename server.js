@@ -1,0 +1,199 @@
+const WebSocket = require('ws');
+const express = require('express');
+const path = require('path');
+
+const app = express();
+const httpServer = app.listen(process.env.PORT || 8080); // Use Railway's PORT or default to 8080 locally
+const server = new WebSocket.Server({ server: httpServer }); // Attach WebSocket to HTTP server
+
+const players = new Map();
+const BOAT_RADIUS = 40;
+
+// Define island positions and radii (mirrored from index.html)
+const islands = [
+    { x: 1250, z: -750, radius: 150 * 15 },   // Island 4
+    { x: 15000, z: 15000, radius: 150 * 19 },  // Island 5
+    { x: -5000, z: -5000, radius: 150 * 19.5 } // Island 6
+];
+
+// Serve static files from the 'public' directory
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Function to generate a random spawn position
+function getRandomSpawnPosition() {
+    const spawnArea = { minX: 0, maxX: 5000, minZ: 0, maxZ: 5000 };
+    const maxAttempts = 50; // Increased attempts for better coverage
+    let attempts = 0;
+
+    while (attempts < maxAttempts) {
+        const x = Math.random() * (spawnArea.maxX - spawnArea.minX) + spawnArea.minX;
+        const z = Math.random() * (spawnArea.maxZ - spawnArea.minZ) + spawnArea.minZ;
+        const position = { x, y: 10, z };
+
+        // Check for overlap with islands
+        let valid = true;
+        for (const island of islands) {
+            const dx = position.x - island.x;
+            const dz = position.z - island.z;
+            const distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance < BOAT_RADIUS + island.radius) {
+                valid = false;
+                break;
+            }
+        }
+
+        // Check for overlap with other players
+        for (const [id, player] of players) {
+            const dx = position.x - player.position.x;
+            const dz = position.z - player.position.z;
+            const distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance < BOAT_RADIUS * 2) {
+                valid = false;
+                console.log(`Overlap detected with player ${id} at (${player.position.x}, ${player.position.z})`);
+                break;
+            }
+        }
+
+        if (valid) {
+            console.log(`Valid spawn position found after ${attempts + 1} attempts: (${position.x.toFixed(2)}, ${position.z.toFixed(2)})`);
+            return position;
+        }
+        attempts++;
+    }
+
+    // Fallback to a default position if no valid spot is found
+    console.warn('Could not find valid spawn position after max attempts, using fallback position');
+    return { x: spawnArea.minX + BOAT_RADIUS * 2, y: 10, z: spawnArea.minZ + BOAT_RADIUS * 2 };
+}
+
+server.on('connection', (socket) => {
+    const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
+    console.log(`Player ${socketId} connected`);
+
+    // Assign a random spawn position
+    const spawnPosition = getRandomSpawnPosition();
+
+    players.set(socketId, {
+        socket: socket,
+        username: `Player_${socketId.substr(-4)}`,
+        position: spawnPosition,
+        rotation: { x: 0, y: 0, z: 0 }
+    });
+
+    const initData = {
+        type: 'init',
+        socketId: socketId,
+        players: Array.from(players.entries()).map(([id, player]) => ({
+            socketId: id,
+            username: player.username,
+            position: player.position,
+            rotation: player.rotation
+        }))
+    };
+    console.log(`Sending init to ${socketId}:`, JSON.stringify(initData));
+    socket.send(JSON.stringify(initData));
+
+    broadcastPlayerCount();
+
+    // Slight delay to ensure players map is updated before broadcasting
+    setTimeout(() => {
+        broadcast({
+            type: 'playerJoined',
+            socketId: socketId,
+            username: players.get(socketId).username,
+            position: players.get(socketId).position,
+            rotation: players.get(socketId).rotation
+        }, socket);
+    }, 100); // 100ms delay
+
+    socket.on('message', (message) => {
+        try {
+            const data = JSON.parse(message);
+            console.log(`Received message from ${socketId}:`, data);
+
+            if (data.type === 'chat') {
+                console.log(`Broadcasting chat message from ${players.get(socketId).username}: ${data.message}`);
+                broadcast({
+                    type: 'chat',
+                    username: players.get(socketId).username,
+                    message: data.message
+                });
+            } else if (data.type === 'update') {
+                const player = players.get(socketId);
+                const newPosition = data.position;
+                const newRotation = data.rotation;
+
+                let canMove = true;
+                for (const [otherId, otherPlayer] of players) {
+                    if (otherId === socketId) continue;
+
+                    const dx = newPosition.x - otherPlayer.position.x;
+                    const dz = newPosition.z - otherPlayer.position.z;
+                    const distance = Math.sqrt(dx * dx + dz * dz);
+
+                    if (distance < BOAT_RADIUS * 2) {
+                        canMove = false;
+                        console.log(`Collision detected between ${socketId} and ${otherId}`);
+                        break;
+                    }
+                }
+
+                if (canMove) {
+                    player.position = newPosition;
+                    player.rotation = newRotation;
+                } else {
+                    newPosition.x = player.position.x;
+                    newPosition.z = player.position.z;
+                }
+
+                broadcast({
+                    type: 'update',
+                    socketId: socketId,
+                    position: newPosition,
+                    rotation: newRotation
+                }, socket);
+            } else if (data.type === 'setUsername') {
+                const oldUsername = players.get(socketId).username;
+                players.get(socketId).username = data.username || oldUsername;
+                console.log(`Player ${socketId} changed username from ${oldUsername} to ${data.username}`);
+                broadcast({
+                    type: 'updateUsername',
+                    socketId: socketId,
+                    username: players.get(socketId).username
+                }, socket);
+            }
+        } catch (e) {
+            console.error(`Error processing message from ${socketId}:`, e);
+        }
+    });
+
+    socket.on('close', () => {
+        console.log(`Player ${socketId} disconnected`);
+        players.delete(socketId);
+        broadcast({
+            type: 'playerLeft',
+            socketId: socketId
+        });
+        broadcastPlayerCount();
+    });
+});
+
+function broadcast(data, excludeSocket = null) {
+    server.clients.forEach((client) => {
+        if (client !== excludeSocket && client.readyState === WebSocket.OPEN) {
+            console.log(`Broadcasting to client:`, JSON.stringify(data));
+            client.send(JSON.stringify(data));
+        }
+    });
+}
+
+function broadcastPlayerCount() {
+    const countData = {
+        type: 'playerCount',
+        count: players.size
+    };
+    console.log('Broadcasting player count:', JSON.stringify(countData));
+    broadcast(countData);
+}
+
+console.log('Server running on port', process.env.PORT || 8080);
