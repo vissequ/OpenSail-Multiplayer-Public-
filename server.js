@@ -135,6 +135,18 @@ server.on('connection', (socket) => {
                     }
                 }
 
+                // Add island collision check on server
+                for (const island of islands) {
+                    const dx = newPosition.x - island.x;
+                    const dz = newPosition.z - island.z;
+                    const distance = Math.sqrt(dx * dx + dz * dz);
+                    if (distance < BOAT_RADIUS + island.radius) {
+                        canMove = false;
+                        console.log(`Collision with island at (${island.x}, ${island.z})`);
+                        break;
+                    }
+                }
+
                 if (canMove) {
                     player.position = newPosition;
                     player.rotation = newRotation;
