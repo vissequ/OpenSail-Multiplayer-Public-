@@ -327,21 +327,37 @@
         const oceanWaves = new Audio('audio/zapsplat_nature_ocean_waves_sandy_beach_distant_surf_winter_low_tide_australia_84768.mp3');
         oceanWaves.loop = true;
         oceanWaves.volume = 0.5;
-        oceanWaves.play().catch(error => {
-            console.log("Audio play failed:", error);
-            document.addEventListener('click', () => oceanWaves.play(), { once: true });
-        });
-
+        
+        let hasInteracted = false;
+        
+        function startAudio() {
+            if (!hasInteracted) {
+                oceanWaves.play().then(() => {
+                    console.log("Ocean waves audio started successfully");
+                    hasInteracted = true;
+                }).catch(error => {
+                    console.log("Audio play failed:", error);
+                });
+            }
+        }
+        
+        // Trigger audio on first interaction
+        document.addEventListener('click', startAudio, { once: true });
+        document.addEventListener('keydown', startAudio, { once: true });
+        
         // Mute button setup
         const muteBtn = document.getElementById('mute-btn');
         let isMuted = false;
-
+        
         function toggleMute() {
             isMuted = !isMuted;
             oceanWaves.volume = isMuted ? 0 : 0.5;
             muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
+            if (!hasInteracted && !isMuted) {
+                startAudio(); // Start audio if unmuting before interaction
+            }
         }
-
+        
         muteBtn.addEventListener('click', toggleMute);
 
         // Time system
