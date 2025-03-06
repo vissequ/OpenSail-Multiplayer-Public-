@@ -919,18 +919,23 @@
         chatInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && chatInput.value.trim() !== '') {
                 const message = chatInput.value.trim();
-                ws.send(JSON.stringify({
-                    type: 'chat',
-                    message: message
-                }));
-                chatInput.value = '';
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({
+                        type: 'chat',
+                        message: message
+                    }));
+                    chatInput.value = '';
+                } else {
+                    console.log('WebSocket not ready, please wait...');
+                    addSystemMessage('Chat unavailable: Connecting to server...');
+                }
             } else if (e.key === 'Enter') {
                 if (document.activeElement === chatInput) {
                     chatInput.blur();
                 }
             }
         });
-
+        
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && document.activeElement !== chatInput && document.activeElement !== document.getElementById('username-input')) {
                 chatInput.focus();
