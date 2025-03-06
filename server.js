@@ -21,8 +21,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // Function to generate a random spawn position
 function getRandomSpawnPosition() {
-    const spawnArea = { minX: 0, maxX: 5000, minZ: 0, maxZ: 5000 };
-    const maxAttempts = 50; // Increased attempts for better coverage
+    const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
+    const maxAttempts = 50;
     let attempts = 0;
 
     while (attempts < maxAttempts) {
@@ -30,7 +30,6 @@ function getRandomSpawnPosition() {
         const z = Math.random() * (spawnArea.maxZ - spawnArea.minZ) + spawnArea.minZ;
         const position = { x, y: 10, z };
 
-        // Check for overlap with islands
         let valid = true;
         for (const island of islands) {
             const dx = position.x - island.x;
@@ -42,7 +41,6 @@ function getRandomSpawnPosition() {
             }
         }
 
-        // Check for overlap with other players
         for (const [id, player] of players) {
             const dx = position.x - player.position.x;
             const dz = position.z - player.position.z;
@@ -61,9 +59,8 @@ function getRandomSpawnPosition() {
         attempts++;
     }
 
-    // Fallback to a default position if no valid spot is found
-    console.warn('Could not find valid spawn position after max attempts, using fallback position');
-    return { x: spawnArea.minX + BOAT_RADIUS * 2, y: 10, z: spawnArea.minZ + BOAT_RADIUS * 2 };
+    console.warn('Could not find valid spawn position, using fallback');
+    return { x: -8000, y: 10, z: -8000 }; // Fallback far from islands
 }
 
 server.on('connection', (socket) => {
