@@ -1083,31 +1083,31 @@
             }
             starGeometry.attributes.opacity.needsUpdate = true;
 
-           if (isInitialized) {
+           const heading = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
+            const backDirection = new THREE.Vector3(0, 0, 1).applyQuaternion(boat.quaternion);
+        
+            if (isInitialized) {
                 if (keys.w && !keys.s) {
                     throttle = Math.min(throttle + throttleRate, 1);
                 } else if (keys.s && !keys.w) {
                     throttle = Math.max(throttle - throttleRate, -1);
                 }
-            
+        
                 if (keys.a) boat.rotation.y += rotationSpeed;
                 if (keys.d) boat.rotation.y -= rotationSpeed;
-            
-                const heading = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
+        
                 const newPosition = boat.position.clone();
                 newPosition.addScaledVector(heading, moveSpeed * throttle);
-            
+        
                 const collidesWithIsland = checkCollision(newPosition);
                 const collidesWithBoat = checkBoatCollision(newPosition);
-            
-                console.log(`Move attempt: Throttle=${throttle}, CollidesIsland=${collidesWithIsland}, CollidesBoat=${collidesWithBoat}`);
-            
+        
                 if (!collidesWithIsland && !collidesWithBoat) {
                     boat.position.x = newPosition.x;
                     boat.position.z = newPosition.z;
                     boat.position.y = 10;
                 }
-            
+        
                 if (ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({
                         type: 'update',
@@ -1116,7 +1116,6 @@
                     }));
                 }
             }
-
             water.position.x = boat.position.x;
             water.position.z = boat.position.z;
             water.position.y = 0;
@@ -1178,28 +1177,28 @@
             });
 
             if (isFreeCamera) {
-                camera.position.copy(boat.position).add(defaultCameraOffset);
-            } else {
-                if (cameraMode === 1) {
-                    const cameraDistance = 150;
-                    const cameraHeight = 80;
-                    camera.position.copy(boat.position)
-                        .addScaledVector(backDirection, cameraDistance)
-                        .add(new THREE.Vector3(0, cameraHeight, 0));
-                    camera.lookAt(boat.position.clone().addScaledVector(heading, 10));
-                } else if (cameraMode === 2) {
-                    const fpCameraHeight = 65;
-                    const fpCameraOffset = 40;
-                    camera.position.copy(boat.position)
-                        .addScaledVector(heading, fpCameraOffset)
-                        .add(new THREE.Vector3(0, fpCameraHeight, 0));
-                    const lookAtPoint = new THREE.Vector3()
-                        .copy(boat.position)
-                        .addScaledVector(heading, 1000)
-                        .add(new THREE.Vector3(0, fpCameraHeight, 0));
-                    camera.lookAt(lookAtPoint);
+                    camera.position.copy(boat.position).add(defaultCameraOffset);
+                } else {
+                    if (cameraMode === 1) {
+                        const cameraDistance = 150;
+                        const cameraHeight = 80;
+                        camera.position.copy(boat.position)
+                            .addScaledVector(backDirection, cameraDistance)
+                            .add(new THREE.Vector3(0, cameraHeight, 0));
+                        camera.lookAt(boat.position.clone().addScaledVector(heading, 10));
+                    } else if (cameraMode === 2) {
+                        const fpCameraHeight = 65;
+                        const fpCameraOffset = 40;
+                        camera.position.copy(boat.position)
+                            .addScaledVector(heading, fpCameraOffset)
+                            .add(new THREE.Vector3(0, fpCameraHeight, 0));
+                        const lookAtPoint = new THREE.Vector3()
+                            .copy(boat.position)
+                            .addScaledVector(heading, 1000)
+                            .add(new THREE.Vector3(0, fpCameraHeight, 0));
+                        camera.lookAt(lookAtPoint);
+                    }
                 }
-            }
 
             waterMaterial.uniforms.time.value = time;
             waterMaterial.uniforms.playerPos.value.copy(boat.position);
