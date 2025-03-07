@@ -1,6 +1,7 @@
 const WebSocket = require('ws');
 const express = require('express');
 const path = require('path');
+const { Pool } = require('pg'); // Added for PostgreSQL
 
 const app = express();
 const httpServer = app.listen(process.env.PORT || 8080); // Use Railway's PORT or default to 8080 locally
@@ -15,6 +16,33 @@ const islands = [
     { x: 15000, z: 15000, radius: 150 * 19 },  // Island 5
     { x: -5000, z: -5000, radius: 150 * 19.5 } // Island 6
 ];
+
+// Database connection using Railway's DATABASE_URL
+const pool = new Pool({
+    connectionString: process.env.DATABASE_URL
+});
+
+// Create players table if it doesn’t exist
+(async () => {
+    try {
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS players (
+                id SERIAL PRIMARY KEY,
+                email VARCHAR(255) UNIQUE NOT NULL,
+                money INTEGER DEFAULT 0 CHECK (money >= 0),
+                owns_yacht BOOLEAN DEFAULT FALSE,
+                owns_jetski BOOLEAN DEFAULT FALSE,
+                owns_speedboat BOOLEAN DEFAULT FALSE,
+                miles_sailed INTEGER DEFAULT 0 CHECK (miles_sailed >= 0),
+                minutes_played INTEGER DEFAULT 0 CHECK (minutes_played >= 0),
+                twitter_id VARCHAR(255) UNIQUE
+            );
+        `);
+        console.log('Players table created or already exists');
+    } catch (err) {
+        console.error('Error creating players table:', err);
+    }
+})();
 
 // Serve static files from the 'public' directory
 app.use(express.static(path.join(__dirname, 'public')));
