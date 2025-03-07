@@ -1,27 +1,38 @@
 const WebSocket = require('ws');
 const express = require('express');
 const path = require('path');
-const { Pool } = require('pg'); // Added for PostgreSQL
+const { Pool } = require('pg');
+const bcrypt = require('bcrypt');
+const session = require('express-session');
 
 const app = express();
-const httpServer = app.listen(process.env.PORT || 8080); // Use Railway's PORT or default to 8080 locally
-const server = new WebSocket.Server({ server: httpServer }); // Attach WebSocket to HTTP server
+const httpServer = app.listen(process.env.PORT || 8080);
+const server = new WebSocket.Server({ server: httpServer });
 
 const players = new Map();
 const BOAT_RADIUS = 40;
 
-// Define island positions and radii (mirrored from index.html)
 const islands = [
-    { x: 1250, z: -750, radius: 150 * 15 },   // Island 4
-    { x: 15000, z: 15000, radius: 150 * 19 },  // Island 5
-    { x: -5000, z: -5000, radius: 150 * 19.5 } // Island 6
+    { x: 1250, z: -750, radius: 150 * 15 },
+    { x: 15000, z: 15000, radius: 150 * 19 },
+    { x: -5000, z: -5000, radius: 150 * 19.5 }
 ];
 
-// Database connection using Railway's DATABASE_URL
+// Database connection
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL
 });
 
+// Middleware
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.urlencoded({ extended: true })); // For form data
+app.use(session({
+    secret: process.env.SESSION_SECRET || 'your-secret-key',
+    resave: false,
+    saveUninitialized: false
+}));
+
+// Table setup
 (async () => {
     try {
         await pool.query(`
@@ -37,132 +48,87 @@ const pool = new Pool({
                 twitter_id VARCHAR(255) UNIQUE
             );
         `);
-        console.log('Players table created or already exists');
-
-        // Add username and password columns if they don’t exist
         await pool.query(`
             ALTER TABLE players 
             ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE NOT NULL DEFAULT 'temp_' || id::text,
             ADD COLUMN IF NOT EXISTS password VARCHAR(255) NOT NULL DEFAULT 'temp';
         `);
-        console.log('Username and password columns added or already exist');
-
-        const result = await pool.query('SELECT * FROM players LIMIT 1');
-        console.log('Players table contents:', result.rows);
+        console.log('Players table updated with username and password');
     } catch (err) {
         console.error('Error updating players table:', err.stack);
     }
 })();
 
-// (async () => {
-//     try {
-//         await pool.query(`
-//             CREATE TABLE IF NOT EXISTS players (
-//                 id SERIAL PRIMARY KEY,
-//                 email VARCHAR(255) UNIQUE NOT NULL,
-//                 money INTEGER DEFAULT 0 CHECK (money >= 0),
-//                 owns_yacht BOOLEAN DEFAULT FALSE,
-//                 owns_jetski BOOLEAN DEFAULT FALSE,
-//                 owns_speedboat BOOLEAN DEFAULT FALSE,
-//                 miles_sailed INTEGER DEFAULT 0 CHECK (miles_sailed >= 0),
-//                 minutes_played INTEGER DEFAULT 0 CHECK (minutes_played >= 0),
-//                 twitter_id VARCHAR(255) UNIQUE
-//             );
-//         `);
-//         console.log('Players table created or already exists');
-//         await pool.query(`
-//             INSERT INTO players (email) 
-//             VALUES ('test@example.com') 
-//             ON CONFLICT (email) DO NOTHING;
-//         `);
-//         console.log('Test player inserted');
-//         const result = await pool.query('SELECT * FROM players LIMIT 1');
-//         console.log('Players table contents:', result.rows);
-//     } catch (err) {
-//         console.error('Error creating players table:', err.stack);
-//     }
-// })();
+// Routes
+app.get('/signup', (req, res) => {
+    res.send(`
+        <form method="POST" action="/signup">
+            <label>Username: <input type="text" name="username" required></label><br>
+            <label>Email: <input type="email" name="email" required></label><br>
+            <label>Password: <input type="password" name="password" required></label><br>
+            <button type="submit">Sign Up</button>
+        </form>
+    `);
+});
 
-// Create players table if it doesn’t exist
-// (async () => {
-//     try {
-//         await pool.query(`
-//             CREATE TABLE IF NOT EXISTS players (
-//                 id SERIAL PRIMARY KEY,
-//                 email VARCHAR(255) UNIQUE NOT NULL,
-//                 money INTEGER DEFAULT 0 CHECK (money >= 0),
-//                 owns_yacht BOOLEAN DEFAULT FALSE,
-//                 owns_jetski BOOLEAN DEFAULT FALSE,
-//                 owns_speedboat BOOLEAN DEFAULT FALSE,
-//                 miles_sailed INTEGER DEFAULT 0 CHECK (miles_sailed >= 0),
-//                 minutes_played INTEGER DEFAULT 0 CHECK (minutes_played >= 0),
-//                 twitter_id VARCHAR(255) UNIQUE
-//             );
-//         `);
-//         console.log('Players table created or already exists');
-//         const result = await pool.query('SELECT * FROM players LIMIT 1');
-//         console.log('Players table contents:', result.rows);
-//     } catch (err) {
-//         console.error('Error creating players table:', err);
-//     }
-// })();
-
-// Serve static files from the 'public' directory
-app.use(express.static(path.join(__dirname, 'public')));
-
-// Function to generate a random spawn position
-function getRandomSpawnPosition() {
-    const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
-    const maxAttempts = 50;
-    let attempts = 0;
-
-    while (attempts < maxAttempts) {
-        const x = Math.random() * (spawnArea.maxX - spawnArea.minX) + spawnArea.minX;
-        const z = Math.random() * (spawnArea.maxZ - spawnArea.minZ) + spawnArea.minZ;
-        const position = { x, y: 10, z };
-
-        let valid = true;
-        for (const island of islands) {
-            const dx = position.x - island.x;
-            const dz = position.z - island.z;
-            const distance = Math.sqrt(dx * dx + dz * dz);
-            if (distance < BOAT_RADIUS + island.radius) {
-                valid = false;
-                break;
-            }
-        }
-
-        for (const [id, player] of players) {
-            const dx = position.x - player.position.x;
-            const dz = position.z - player.position.z;
-            const distance = Math.sqrt(dx * dx + dz * dz);
-            if (distance < BOAT_RADIUS * 2) {
-                valid = false;
-                console.log(`Overlap detected with player ${id} at (${player.position.x}, ${player.position.z})`);
-                break;
-            }
-        }
-
-        if (valid) {
-            console.log(`Valid spawn position found after ${attempts + 1} attempts: (${position.x.toFixed(2)}, ${position.z.toFixed(2)})`);
-            return position;
-        }
-        attempts++;
+app.post('/signup', async (req, res) => {
+    const { username, email, password } = req.body;
+    try {
+        const hashedPassword = await bcrypt.hash(password, 10);
+        await pool.query(
+            'INSERT INTO players (username, email, password) VALUES ($1, $2, $3)',
+            [username, email, hashedPassword]
+        );
+        res.redirect('/login');
+    } catch (err) {
+        console.error('Signup error:', err.stack);
+        res.send('Error: Username or email already taken.');
     }
+});
 
-    console.warn('Could not find valid spawn position, using fallback');
-    return { x: -8000, y: 10, z: -8000 }; // Fallback far from islands
-}
+app.get('/login', (req, res) => {
+    res.send(`
+        <form method="POST" action="/login">
+            <label>Username: <input type="text" name="username" required></label><br>
+            <label>Password: <input type="password" name="password" required></label><br>
+            <button type="submit">Login</button>
+        </form>
+    `);
+});
 
-server.on('connection', (socket) => {
+app.post('/login', async (req, res) => {
+    const { username, password } = req.body;
+    try {
+        const result = await pool.query('SELECT * FROM players WHERE username = $1', [username]);
+        const user = result.rows[0];
+        if (user && await bcrypt.compare(password, user.password)) {
+            req.session.userId = user.id;
+            res.redirect('/');
+        } else {
+            res.send('Invalid username or password.');
+        }
+    } catch (err) {
+        console.error('Login error:', err.stack);
+        res.send('Error logging in.');
+    }
+});
+
+app.get('/', (req, res) => {
+    if (!req.session.userId) {
+        res.redirect('/login');
+    } else {
+        res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    }
+});
+
+// WebSocket logic
+server.on('connection', async (socket) => {
     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     console.log(`Player ${socketId} connected`);
 
-    // Assign a random spawn position
     const spawnPosition = getRandomSpawnPosition();
-
     players.set(socketId, {
-        socket: socket,
+        socket,
         username: `Player_${socketId.substr(-4)}`,
         position: spawnPosition,
         rotation: { x: 0, y: 0, z: 0 }
@@ -170,7 +136,7 @@ server.on('connection', (socket) => {
 
     const initData = {
         type: 'init',
-        socketId: socketId,
+        socketId,
         players: Array.from(players.entries()).map(([id, player]) => ({
             socketId: id,
             username: player.username,
@@ -178,21 +144,19 @@ server.on('connection', (socket) => {
             rotation: player.rotation
         }))
     };
-    console.log(`Sending init to ${socketId}:`, JSON.stringify(initData));
     socket.send(JSON.stringify(initData));
 
     broadcastPlayerCount();
 
-    // Slight delay to ensure players map is updated before broadcasting
     setTimeout(() => {
         broadcast({
             type: 'playerJoined',
-            socketId: socketId,
+            socketId,
             username: players.get(socketId).username,
             position: players.get(socketId).position,
             rotation: players.get(socketId).rotation
         }, socket);
-    }, 100); // 100ms delay
+    }, 100);
 
     socket.on('message', (message) => {
         try {
@@ -226,7 +190,6 @@ server.on('connection', (socket) => {
                     }
                 }
 
-                // Add island collision check on server
                 for (const island of islands) {
                     const dx = newPosition.x - island.x;
                     const dz = newPosition.z - island.z;
@@ -248,7 +211,7 @@ server.on('connection', (socket) => {
 
                 broadcast({
                     type: 'update',
-                    socketId: socketId,
+                    socketId,
                     position: newPosition,
                     rotation: newRotation
                 }, socket);
@@ -258,7 +221,7 @@ server.on('connection', (socket) => {
                 console.log(`Player ${socketId} changed username from ${oldUsername} to ${data.username}`);
                 broadcast({
                     type: 'updateUsername',
-                    socketId: socketId,
+                    socketId,
                     username: players.get(socketId).username
                 }, socket);
             }
@@ -272,7 +235,7 @@ server.on('connection', (socket) => {
         players.delete(socketId);
         broadcast({
             type: 'playerLeft',
-            socketId: socketId
+            socketId
         });
         broadcastPlayerCount();
     });
