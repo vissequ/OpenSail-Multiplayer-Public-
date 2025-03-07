@@ -4,6 +4,7 @@ const path = require('path');
 const { Pool } = require('pg');
 const bcrypt = require('bcrypt');
 const session = require('express-session');
+const connectPgSimple = require('connect-pg-simple')(session);
 
 const app = express();
 const httpServer = app.listen(process.env.PORT || 8080);
@@ -25,11 +26,16 @@ const pool = new Pool({
 
 // Middleware
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true })); // For form data
+app.use(express.urlencoded({ extended: true }));
 app.use(session({
+    store: new connectPgSimple({
+        pool: pool, // Reuse your existing pool
+        tableName: 'sessions' // Creates a 'sessions' table
+    }),
     secret: process.env.SESSION_SECRET || 'your-secret-key',
     resave: false,
-    saveUninitialized: false
+    saveUninitialized: false,
+    cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 } // 30 days
 }));
 
 // Table setup
