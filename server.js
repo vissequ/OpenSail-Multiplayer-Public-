@@ -22,7 +22,6 @@ const pool = new Pool({
     connectionString: process.env.DATABASE_URL
 });
 
-
 (async () => {
     try {
         await pool.query(`
@@ -39,18 +38,50 @@ const pool = new Pool({
             );
         `);
         console.log('Players table created or already exists');
+
+        // Add username and password columns if they don’t exist
         await pool.query(`
-            INSERT INTO players (email) 
-            VALUES ('test@example.com') 
-            ON CONFLICT (email) DO NOTHING;
+            ALTER TABLE players 
+            ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE NOT NULL DEFAULT 'temp_' || id::text,
+            ADD COLUMN IF NOT EXISTS password VARCHAR(255) NOT NULL DEFAULT 'temp';
         `);
-        console.log('Test player inserted');
+        console.log('Username and password columns added or already exist');
+
         const result = await pool.query('SELECT * FROM players LIMIT 1');
         console.log('Players table contents:', result.rows);
     } catch (err) {
-        console.error('Error creating players table:', err.stack);
+        console.error('Error updating players table:', err.stack);
     }
 })();
+
+// (async () => {
+//     try {
+//         await pool.query(`
+//             CREATE TABLE IF NOT EXISTS players (
+//                 id SERIAL PRIMARY KEY,
+//                 email VARCHAR(255) UNIQUE NOT NULL,
+//                 money INTEGER DEFAULT 0 CHECK (money >= 0),
+//                 owns_yacht BOOLEAN DEFAULT FALSE,
+//                 owns_jetski BOOLEAN DEFAULT FALSE,
+//                 owns_speedboat BOOLEAN DEFAULT FALSE,
+//                 miles_sailed INTEGER DEFAULT 0 CHECK (miles_sailed >= 0),
+//                 minutes_played INTEGER DEFAULT 0 CHECK (minutes_played >= 0),
+//                 twitter_id VARCHAR(255) UNIQUE
+//             );
+//         `);
+//         console.log('Players table created or already exists');
+//         await pool.query(`
+//             INSERT INTO players (email) 
+//             VALUES ('test@example.com') 
+//             ON CONFLICT (email) DO NOTHING;
+//         `);
+//         console.log('Test player inserted');
+//         const result = await pool.query('SELECT * FROM players LIMIT 1');
+//         console.log('Players table contents:', result.rows);
+//     } catch (err) {
+//         console.error('Error creating players table:', err.stack);
+//     }
+// })();
 
 // Create players table if it doesn’t exist
 // (async () => {
