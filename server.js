@@ -39,6 +39,8 @@ const pool = new Pool({
             );
         `);
         console.log('Players table created or already exists');
+        const result = await pool.query('SELECT * FROM players LIMIT 1');
+        console.log('Players table contents:', result.rows);
     } catch (err) {
         console.error('Error creating players table:', err);
     }
