@@ -4,8 +4,8 @@
   "description": "A multiplayer sailing game",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
-  },
+    "start": "node server.js --omit=dev"
+  }
   "dependencies": {
     "bcrypt": "^5.1.1",
     "connect-pg-simple": "^10.0.0",
