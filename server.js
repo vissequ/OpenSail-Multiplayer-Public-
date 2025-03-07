@@ -54,12 +54,23 @@ app.use(session({
                 twitter_id VARCHAR(255) UNIQUE
             );
         `);
+        console.log('Players table created or already exists');
+
+        // Add columns with static defaults
         await pool.query(`
             ALTER TABLE players 
-            ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE NOT NULL DEFAULT 'temp_' || id::text,
+            ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE NOT NULL DEFAULT 'temp_user',
             ADD COLUMN IF NOT EXISTS password VARCHAR(255) NOT NULL DEFAULT 'temp';
         `);
-        console.log('Players table updated with username and password');
+        console.log('Username and password columns added');
+
+        // Update existing rows to set username based on id
+        await pool.query(`
+            UPDATE players 
+            SET username = 'temp_' || id::text 
+            WHERE username = 'temp_user';
+        `);
+        console.log('Updated existing usernames');
     } catch (err) {
         console.error('Error updating players table:', err.stack);
     }
