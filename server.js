@@ -29,13 +29,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
     store: new connectPgSimple({
-        pool: pool, // Reuse your existing pool
-        tableName: 'sessions' // Creates a 'sessions' table
+        pool: pool,
+        tableName: 'sessions'
     }),
     secret: process.env.SESSION_SECRET || 'your-secret-key',
     resave: false,
     saveUninitialized: false,
-    cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 } // 30 days
+    cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 }
 }));
 
 // Table setup
@@ -56,7 +56,6 @@ app.use(session({
         `);
         console.log('Players table created or already exists');
 
-        // Add columns with static defaults
         await pool.query(`
             ALTER TABLE players 
             ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE NOT NULL DEFAULT 'temp_user',
@@ -64,7 +63,6 @@ app.use(session({
         `);
         console.log('Username and password columns added');
 
-        // Update existing rows to set username based on id
         await pool.query(`
             UPDATE players 
             SET username = 'temp_' || id::text 
@@ -138,6 +136,7 @@ app.get('/', (req, res) => {
     }
 });
 
+// Spawn position function
 function getRandomSpawnPosition() {
     const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
     const maxAttempts = 50;
