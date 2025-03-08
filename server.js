@@ -74,16 +74,9 @@ app.use(session({
     }
 })();
 
-// Routes
+// Replace these routes in your current server.js
 app.get('/signup', (req, res) => {
-    res.send(`
-        <form method="POST" action="/signup">
-            <label>Username: <input type="text" name="username" required></label><br>
-            <label>Email: <input type="email" name="email" required></label><br>
-            <label>Password: <input type="password" name="password" required></label><br>
-            <button type="submit">Sign Up</button>
-        </form>
-    `);
+    res.sendFile(path.join(__dirname, 'public', 'signup.html'));
 });
 
 app.post('/signup', async (req, res) => {
@@ -102,13 +95,7 @@ app.post('/signup', async (req, res) => {
 });
 
 app.get('/login', (req, res) => {
-    res.send(`
-        <form method="POST" action="/login">
-            <label>Username: <input type="text" name="username" required></label><br>
-            <label>Password: <input type="password" name="password" required></label><br>
-            <button type="submit">Login</button>
-        </form>
-    `);
+    res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
 app.post('/login', async (req, res) => {
