@@ -23,8 +23,9 @@ const pool = new Pool({
     connectionString: process.env.DATABASE_URL
 });
 
-// Session middleware
-const sessionMiddleware = session({
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.urlencoded({ extended: true }));
+app.use(session({
     store: new connectPgSimple({
         pool: pool,
         tableName: 'sessions'
@@ -33,11 +34,7 @@ const sessionMiddleware = session({
     resave: false,
     saveUninitialized: false,
     cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 }
-});
-
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true }));
-app.use(sessionMiddleware);
+}));
 
 // Table setup
 (async () => {
@@ -166,10 +163,6 @@ app.get('/username', async (req, res) => {
     }
 });
 
-app.get('/test-session', (req, res) => {
-    res.send(`Session userId: ${req.session.userId || 'none'}`);
-});
-
 // Spawn position function
 function getRandomSpawnPosition() {
     const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
@@ -214,49 +207,20 @@ function getRandomSpawnPosition() {
     return { x: -8000, y: 10, z: -8000 };
 }
 
-// WebSocket upgrade with session
-server.on('upgrade', (request, socket, head) => {
-    console.log('WebSocket upgrade initiated');
-    sessionMiddleware(request, {}, () => {
-        console.log('Session parsed:', request.session ? 'exists' : 'missing', 'userId:', request.session?.userId);
-        server.handleUpgrade(request, socket, head, (ws) => {
-            server.emit('connection', ws, request);
-        });
-    });
-});
-
-// WebSocket logic with session
-server.on('connection', async (socket, request) => {
+// WebSocket logic
+server.on('connection', async (socket) => {
     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     console.log(`Player ${socketId} connected`);
 
     const spawnPosition = getRandomSpawnPosition();
-    let username = `Player_${socketId.substr(-4)}`; // Default random username
-    if (request.session && request.session.userId) {
-        console.log(`Session found with userId: ${request.session.userId}`);
-        try {
-            const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
-            console.log('Query result:', result.rows);
-            if (result.rows[0]) {
-                username = result.rows[0].username;
-                console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
-            } else {
-                console.log(`No user found for userId: ${request.session.userId}`);
-            }
-        } catch (err) {
-            console.error('Error fetching username from session:', err.stack);
-        }
-    } else {
-        console.log('No session or userId found in WebSocket connection');
-    }
+    let username = `Player_${socketId.substr(-4)}`; // Default until client sends it
 
     players.set(socketId, {
         socket,
-        username, // Use session username if available
+        username,
         position: spawnPosition,
         rotation: { x: 0, y: 0, z: 0 }
     });
-    console.log(`Player ${socketId} stored with username: ${players.get(socketId).username}`);
 
     const initData = {
         type: 'init',
@@ -287,7 +251,18 @@ server.on('connection', async (socket, request) => {
             const data = JSON.parse(message);
             console.log(`Received message from ${socketId}:`, data);
 
-            if (data.type === 'chat') {
+            if (data.type === 'setUsername') {
+                username = data.username || username; // Update from client
+                players.get(socketId).username = username;
+                console.log(`Username set for ${socketId} to ${username}`);
+                broadcast({
+                    type: 'playerJoined', // Re-broadcast with updated username
+                    socketId,
+                    username,
+                    position: players.get(socketId).position,
+                    rotation: players.get(socketId).rotation
+                }, socket);
+            } else if (data.type === 'chat') {
                 console.log(`Broadcasting chat message from ${players.get(socketId).username}: ${data.message}`);
                 broadcast({
                     type: 'chat',
