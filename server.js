@@ -39,6 +39,7 @@ app.use(session({
 }));
 
 // Table setup
+// Table setup
 (async () => {
     try {
         await pool.query(`
@@ -70,10 +71,21 @@ app.use(session({
         `);
         console.log('Updated existing usernames');
 
+        // Add sessions table for connect-pg-simple
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS sessions (
+                sid VARCHAR NOT NULL COLLATE "default",
+                sess JSON NOT NULL,
+                expire TIMESTAMP(6) NOT NULL
+            ) WITH (OIDS=FALSE);
+            ALTER TABLE sessions ADD CONSTRAINT sessions_pkey PRIMARY KEY (sid);
+        `);
+        console.log('Sessions table created or already exists');
+
         const result = await pool.query('SELECT id, username, email FROM players');
         console.log('Current players:', result.rows);
     } catch (err) {
-        console.error('Error updating players table:', err.stack);
+        console.error('Error updating players or sessions table:', err.stack);
     }
 })();
 
