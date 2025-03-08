@@ -210,15 +210,44 @@ function getRandomSpawnPosition() {
     return { x: -8000, y: 10, z: -8000 };
 }
 
-// WebSocket logic (removed setUsername)
-server.on('connection', async (socket) => {
+// WebSocket upgrade with session
+server.on('upgrade', (request, socket, head) => {
+    console.log('WebSocket upgrade initiated');
+    session(request, {}, () => {
+        console.log('Session parsed:', request.session ? 'exists' : 'missing', 'userId:', request.session?.userId);
+        request.session = request.session || {}; // Ensure session exists
+        server.handleUpgrade(request, socket, head, (ws) => {
+            server.emit('connection', ws, request);
+        });
+    });
+});
+
+// WebSocket logic with session
+server.on('connection', async (socket, request) => {
     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     console.log(`Player ${socketId} connected`);
 
     const spawnPosition = getRandomSpawnPosition();
+    let username = `Player_${socketId.substr(-4)}`; // Default random username
+    if (request.session && request.session.userId) {
+        try {
+            const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
+            if (result.rows[0]) {
+                username = result.rows[0].username;
+                console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
+            } else {
+                console.log(`No user found for userId: ${request.session.userId}`);
+            }
+        } catch (err) {
+            console.error('Error fetching username from session:', err.stack);
+        }
+    } else {
+        console.log('No session or userId found in WebSocket connection');
+    }
+
     players.set(socketId, {
         socket,
-        username: `Player_${socketId.substr(-4)}`, // Still random for now, can sync later if needed
+        username, // Use session username if available
         position: spawnPosition,
         rotation: { x: 0, y: 0, z: 0 }
     });
@@ -491,6 +520,24 @@ console.log('Server running on port', process.env.PORT || 8080);
 //     }
 // });
 
+// app.get('/username', async (req, res) => {
+//     if (req.session.userId) {
+//         try {
+//             const result = await pool.query('SELECT username FROM players WHERE id = $1', [req.session.userId]);
+//             if (result.rows[0]) {
+//                 res.json({ username: result.rows[0].username });
+//             } else {
+//                 res.json({ username: null });
+//             }
+//         } catch (err) {
+//             console.error('Error fetching username:', err.stack);
+//             res.status(500).json({ error: 'Server error' });
+//         }
+//     } else {
+//         res.json({ username: null });
+//     }
+// });
+
 // // Spawn position function
 // function getRandomSpawnPosition() {
 //     const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
@@ -535,46 +582,15 @@ console.log('Server running on port', process.env.PORT || 8080);
 //     return { x: -8000, y: 10, z: -8000 };
 // }
 
-// // WebSocket upgrade with session
-// server.on('upgrade', (request, socket, head) => {
-//     console.log('WebSocket upgrade initiated');
-//     session(request, {}, () => {
-//         console.log('Session parsed:', request.session ? 'exists' : 'missing', 'userId:', request.session?.userId);
-//         request.session = request.session || {}; // Ensure session exists
-//         server.handleUpgrade(request, socket, head, (ws) => {
-//             server.emit('connection', ws, request);
-//         });
-//     });
-// });
-
-// // WebSocket logic with session
-// server.on('connection', async (socket, request) => {
+// // WebSocket logic (removed setUsername)
+// server.on('connection', async (socket) => {
 //     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
 //     console.log(`Player ${socketId} connected`);
 
 //     const spawnPosition = getRandomSpawnPosition();
-//     let username = `Player_${socketId.substr(-4)}`; // Default random username
-//     if (request.session && request.session.userId) {
-//         console.log(`Session found with userId: ${request.session.userId}`);
-//         try {
-//             const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
-//             console.log('Query result:', result.rows);
-//             if (result.rows[0]) {
-//                 username = result.rows[0].username;
-//                 console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
-//             } else {
-//                 console.log(`No user found for userId: ${request.session.userId}`);
-//             }
-//         } catch (err) {
-//             console.error('Error fetching username from session:', err.stack);
-//         }
-//     } else {
-//         console.log('No session or userId found in WebSocket connection');
-//     }
-
 //     players.set(socketId, {
 //         socket,
-//         username, // Use session username if available
+//         username: `Player_${socketId.substr(-4)}`, // Still random for now, can sync later if needed
 //         position: spawnPosition,
 //         rotation: { x: 0, y: 0, z: 0 }
 //     });
@@ -659,15 +675,6 @@ console.log('Server running on port', process.env.PORT || 8080);
 //                     socketId,
 //                     position: newPosition,
 //                     rotation: newRotation
-//                 }, socket);
-//             } else if (data.type === 'setUsername') {
-//                 const oldUsername = players.get(socketId).username;
-//                 players.get(socketId).username = data.username || oldUsername;
-//                 console.log(`Player ${socketId} changed username from ${oldUsername} to ${data.username}`);
-//                 broadcast({
-//                     type: 'updateUsername',
-//                     socketId,
-//                     username: players.get(socketId).username
 //                 }, socket);
 //             }
 //         } catch (e) {
