@@ -19,15 +19,12 @@ const islands = [
     { x: -5000, z: -5000, radius: 150 * 19.5 }
 ];
 
-// Database connection
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL
 });
 
-// Middleware
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true }));
-app.use(session({
+// Session middleware
+const sessionMiddleware = session({
     store: new connectPgSimple({
         pool: pool,
         tableName: 'sessions'
@@ -36,7 +33,11 @@ app.use(session({
     resave: false,
     saveUninitialized: false,
     cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 }
-}));
+});
+
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.urlencoded({ extended: true }));
+app.use(sessionMiddleware);
 
 // Table setup
 (async () => {
@@ -70,7 +71,6 @@ app.use(session({
         `);
         console.log('Updated existing usernames');
 
-        // Create sessions table with primary key in one step
         await pool.query(`
             CREATE TABLE IF NOT EXISTS sessions (
                 sid VARCHAR NOT NULL COLLATE "default" PRIMARY KEY,
@@ -166,6 +166,10 @@ app.get('/username', async (req, res) => {
     }
 });
 
+app.get('/test-session', (req, res) => {
+    res.send(`Session userId: ${req.session.userId || 'none'}`);
+});
+
 // Spawn position function
 function getRandomSpawnPosition() {
     const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
@@ -213,9 +217,8 @@ function getRandomSpawnPosition() {
 // WebSocket upgrade with session
 server.on('upgrade', (request, socket, head) => {
     console.log('WebSocket upgrade initiated');
-    session(request, {}, () => {
+    sessionMiddleware(request, {}, () => {
         console.log('Session parsed:', request.session ? 'exists' : 'missing', 'userId:', request.session?.userId);
-        request.session = request.session || {}; // Ensure session exists
         server.handleUpgrade(request, socket, head, (ws) => {
             server.emit('connection', ws, request);
         });
@@ -230,8 +233,10 @@ server.on('connection', async (socket, request) => {
     const spawnPosition = getRandomSpawnPosition();
     let username = `Player_${socketId.substr(-4)}`; // Default random username
     if (request.session && request.session.userId) {
+        console.log(`Session found with userId: ${request.session.userId}`);
         try {
             const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
+            console.log('Query result:', result.rows);
             if (result.rows[0]) {
                 username = result.rows[0].username;
                 console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
@@ -251,6 +256,7 @@ server.on('connection', async (socket, request) => {
         position: spawnPosition,
         rotation: { x: 0, y: 0, z: 0 }
     });
+    console.log(`Player ${socketId} stored with username: ${players.get(socketId).username}`);
 
     const initData = {
         type: 'init',
