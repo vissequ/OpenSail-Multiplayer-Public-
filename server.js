@@ -39,7 +39,6 @@ app.use(session({
 }));
 
 // Table setup
-// Table setup
 (async () => {
     try {
         await pool.query(`
@@ -89,7 +88,7 @@ app.use(session({
     }
 })();
 
-// Replace these routes in your current server.js
+// Routes
 app.get('/signup', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'signup.html'));
 });
@@ -194,15 +193,39 @@ function getRandomSpawnPosition() {
     return { x: -8000, y: 10, z: -8000 };
 }
 
-// WebSocket logic
-server.on('connection', async (socket) => {
+// WebSocket upgrade with session
+server.on('upgrade', (request, socket, head) => {
+    // Access session from HTTP request
+    session(request, {}, () => {
+        request.session = request.session || {}; // Ensure session exists
+        server.handleUpgrade(request, socket, head, (ws) => {
+            server.emit('connection', ws, request);
+        });
+    });
+});
+
+// WebSocket logic with session
+server.on('connection', async (socket, request) => {
     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     console.log(`Player ${socketId} connected`);
 
     const spawnPosition = getRandomSpawnPosition();
+    let username = `Player_${socketId.substr(-4)}`; // Default random username
+    if (request.session && request.session.userId) {
+        try {
+            const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
+            if (result.rows[0]) {
+                username = result.rows[0].username;
+                console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
+            }
+        } catch (err) {
+            console.error('Error fetching username from session:', err.stack);
+        }
+    }
+
     players.set(socketId, {
         socket,
-        username: `Player_${socketId.substr(-4)}`,
+        username, // Use session username if available
         position: spawnPosition,
         rotation: { x: 0, y: 0, z: 0 }
     });
