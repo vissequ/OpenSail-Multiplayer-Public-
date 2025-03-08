@@ -104,11 +104,20 @@ app.get('/login', (req, res) => {
 app.post('/login', async (req, res) => {
     const { username, password } = req.body;
     try {
+        console.log(`Login attempt for: ${username}`);
         const result = await pool.query('SELECT * FROM players WHERE username = $1', [username]);
+        console.log('Found user:', result.rows);
         const user = result.rows[0];
-        if (user && await bcrypt.compare(password, user.password)) {
-            req.session.userId = user.id;
-            res.redirect('/');
+        if (user) {
+            const match = await bcrypt.compare(password, user.password);
+            console.log('Password match:', match);
+            if (match) {
+                req.session.userId = user.id;
+                console.log(`Session set for user ID: ${user.id}`);
+                res.redirect('/');
+            } else {
+                res.send('Invalid username or password.');
+            }
         } else {
             res.send('Invalid username or password.');
         }
