@@ -70,30 +70,15 @@ app.use(session({
         `);
         console.log('Updated existing usernames');
 
-        // Create sessions table only if it doesn’t exist, with primary key
+        // Create sessions table with primary key in one step
         await pool.query(`
             CREATE TABLE IF NOT EXISTS sessions (
-                sid VARCHAR NOT NULL COLLATE "default",
+                sid VARCHAR NOT NULL COLLATE "default" PRIMARY KEY,
                 sess JSON NOT NULL,
                 expire TIMESTAMP(6) NOT NULL
             ) WITH (OIDS=FALSE);
         `);
         console.log('Sessions table created or already exists');
-
-        // Add primary key only if it doesn’t exist
-        try {
-            await pool.query(`
-                ALTER TABLE sessions 
-                ADD COLUMN IF NOT EXISTS sid VARCHAR NOT NULL COLLATE "default",
-                ADD CONSTRAINT IF NOT EXISTS sessions_pkey PRIMARY KEY (sid);
-            `);
-            console.log('Primary key constraint added to sessions table or already exists');
-        } catch (pkErr) {
-            if (pkErr.code !== '42710') { // Ignore "constraint already exists" error
-                throw pkErr;
-            }
-            console.log('Primary key constraint already exists on sessions table');
-        }
 
         const result = await pool.query('SELECT id, username, email FROM players');
         console.log('Current players:', result.rows);
