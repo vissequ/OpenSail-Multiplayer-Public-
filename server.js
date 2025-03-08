@@ -70,7 +70,6 @@ app.use(session({
         `);
         console.log('Updated existing usernames');
 
-        // Add sessions table for connect-pg-simple
         await pool.query(`
             CREATE TABLE IF NOT EXISTS sessions (
                 sid VARCHAR NOT NULL COLLATE "default",
@@ -113,7 +112,7 @@ app.get('/login', (req, res) => {
 });
 
 app.post('/login', async (req, res) => {
-    const { username, password } = req.body; // 'username' can be username or email
+    const { username, password } = req.body;
     try {
         console.log(`Login attempt for: ${username}`);
         const result = await pool.query(
