@@ -195,8 +195,9 @@ function getRandomSpawnPosition() {
 
 // WebSocket upgrade with session
 server.on('upgrade', (request, socket, head) => {
-    // Access session from HTTP request
+    console.log('WebSocket upgrade initiated');
     session(request, {}, () => {
+        console.log('Session parsed:', request.session ? 'exists' : 'missing', 'userId:', request.session?.userId);
         request.session = request.session || {}; // Ensure session exists
         server.handleUpgrade(request, socket, head, (ws) => {
             server.emit('connection', ws, request);
@@ -212,15 +213,21 @@ server.on('connection', async (socket, request) => {
     const spawnPosition = getRandomSpawnPosition();
     let username = `Player_${socketId.substr(-4)}`; // Default random username
     if (request.session && request.session.userId) {
+        console.log(`Session found with userId: ${request.session.userId}`);
         try {
             const result = await pool.query('SELECT username FROM players WHERE id = $1', [request.session.userId]);
+            console.log('Query result:', result.rows);
             if (result.rows[0]) {
                 username = result.rows[0].username;
                 console.log(`Assigned session username: ${username} for user ID: ${request.session.userId}`);
+            } else {
+                console.log(`No user found for userId: ${request.session.userId}`);
             }
         } catch (err) {
             console.error('Error fetching username from session:', err.stack);
         }
+    } else {
+        console.log('No session or userId found in WebSocket connection');
     }
 
     players.set(socketId, {
