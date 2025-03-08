@@ -69,6 +69,9 @@ app.use(session({
             WHERE username = 'temp_user';
         `);
         console.log('Updated existing usernames');
+
+        const result = await pool.query('SELECT id, username, email FROM players');
+        console.log('Current players:', result.rows);
     } catch (err) {
         console.error('Error updating players table:', err.stack);
     }
