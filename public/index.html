@@ -201,84 +201,100 @@
     <script src="https://unpkg.com/three@0.134.0/examples/js/loaders/GLTFLoader.js"></script>
     <script>
         // WebSocket setup
-        const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
-        let socketId = null;
-        const otherPlayers = new Map();
-        const BOAT_RADIUS = 40;
-        let isInitialized = false;
+const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
+let socketId = null;
+const otherPlayers = new Map();
+const BOAT_RADIUS = 40;
+let isInitialized = false;
 
-        ws.onopen = () => {
-            console.log('Connected to WebSocket server');
-            addSystemMessage("Connected to server!");
-        };
-
-        ws.onmessage = (event) => {
-            const data = JSON.parse(event.data);
-            console.log('Received WebSocket message:', data);
-
-            switch (data.type) {
-                case 'init':
-                    socketId = data.socketId;
-                    console.log(`Initialized with socketId: ${socketId}`);
-                    console.log('Existing players:', data.players);
-                    const selfPlayer = data.players.find(player => player.socketId === socketId);
-                    if (selfPlayer) {
-                        boat.position.set(selfPlayer.position.x, selfPlayer.position.y, selfPlayer.position.z);
-                        console.log(`Local boat spawned at x=${boat.position.x.toFixed(2)}, z=${boat.position.z.toFixed(2)}`);
-                        isInitialized = true; // Mark as initialized
-                    } else {
-                        console.error('Self player not found in init data');
-                    }
-                    if (data.players && data.players.length > 0) {
-                        data.players.forEach(player => {
-                            if (player.socketId !== socketId) {
-                                console.log(`Adding existing player ${player.socketId} at x=${player.position.x.toFixed(2)}, z=${player.position.z.toFixed(2)}`);
-                                addOtherPlayer(player);
-                            }
-                        });
-                    } else {
-                        console.log('No existing players to add');
-                    }
-                    break;
-
-                case 'playerJoined':
-                    console.log(`Player ${data.socketId} joined`);
-                    addOtherPlayer(data);
-                    addSystemMessage(`Player ${data.username} joined the game!`);
-                    break;
-
-                case 'playerLeft':
-                    console.log(`Player ${data.socketId} left`);
-                    removeOtherPlayer(data.socketId);
-                    addSystemMessage(`Player ${data.socketId} left the game!`);
-                    break;
-
-                case 'update':
-                    updateOtherPlayer(data);
-                    if (data.socketId === socketId) {
-                        boat.position.set(data.position.x, data.position.y, data.position.z);
-                        boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
-                    }
-                    break;
-
-                case 'chat':
-                    addChatMessage(data.message, data.username);
-                    break;
-
-                case 'playerCount':
-                    console.log(`Updating player count: ${data.count}`);
-                    document.getElementById('player-count').textContent = `Players Online: ${data.count}`;
-                    break;
-
-                default:
-                    console.log('Unknown message type:', data.type);
+ws.onopen = () => {
+    console.log('Connected to WebSocket server');
+    addSystemMessage("Connected to server!");
+    // Fetch username and send it to server
+    fetch('/username')
+        .then(response => response.json())
+        .then(data => {
+            if (data.username) {
+                ws.send(JSON.stringify({ type: 'setUsername', username: data.username }));
+                const status = document.getElementById('login-status');
+                status.textContent = `Logged In as ${data.username}`;
+            } else {
+                document.getElementById('login-status').textContent = 'Not Logged In';
             }
-        };
+        })
+        .catch(err => {
+            console.error('Error fetching username:', err);
+            document.getElementById('login-status').textContent = 'Error loading status';
+        });
+};
 
-        ws.onclose = () => {
-            console.log('Disconnected from WebSocket server');
-            addSystemMessage("Disconnected from server!");
-        };
+ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    console.log('Received WebSocket message:', data);
+
+    switch (data.type) {
+        case 'init':
+            socketId = data.socketId;
+            console.log(`Initialized with socketId: ${socketId}`);
+            console.log('Existing players:', data.players);
+            const selfPlayer = data.players.find(player => player.socketId === socketId);
+            if (selfPlayer) {
+                boat.position.set(selfPlayer.position.x, selfPlayer.position.y, selfPlayer.position.z);
+                console.log(`Local boat spawned at x=${boat.position.x.toFixed(2)}, z=${boat.position.z.toFixed(2)}`);
+                isInitialized = true;
+            } else {
+                console.error('Self player not found in init data');
+            }
+            if (data.players && data.players.length > 0) {
+                data.players.forEach(player => {
+                    if (player.socketId !== socketId) {
+                        console.log(`Adding existing player ${player.socketId} at x=${player.position.x.toFixed(2)}, z=${player.position.z.toFixed(2)}`);
+                        addOtherPlayer(player);
+                    }
+                });
+            } else {
+                console.log('No existing players to add');
+            }
+            break;
+
+        case 'playerJoined':
+            console.log(`Player ${data.socketId} joined`);
+            addOtherPlayer(data);
+            addSystemMessage(`Player ${data.username} joined the game!`);
+            break;
+
+        case 'playerLeft':
+            console.log(`Player ${data.socketId} left`);
+            removeOtherPlayer(data.socketId);
+            addSystemMessage(`Player ${data.socketId} left the game!`);
+            break;
+
+        case 'update':
+            updateOtherPlayer(data);
+            if (data.socketId === socketId) {
+                boat.position.set(data.position.x, data.position.y, data.position.z);
+                boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
+            }
+            break;
+
+        case 'chat':
+            addChatMessage(data.message, data.username);
+            break;
+
+        case 'playerCount':
+            console.log(`Updating player count: ${data.count}`);
+            document.getElementById('player-count').textContent = `Players Online: ${data.count}`;
+            break;
+
+        default:
+            console.log('Unknown message type:', data.type);
+    }
+};
+
+ws.onclose = () => {
+    console.log('Disconnected from WebSocket server');
+    addSystemMessage("Disconnected from server!");
+};
 
         // Fetch username on load
         fetch('/username')
