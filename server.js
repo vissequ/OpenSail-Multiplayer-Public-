@@ -102,10 +102,13 @@ app.get('/login', (req, res) => {
 });
 
 app.post('/login', async (req, res) => {
-    const { username, password } = req.body;
+    const { username, password } = req.body; // 'username' can be username or email
     try {
         console.log(`Login attempt for: ${username}`);
-        const result = await pool.query('SELECT * FROM players WHERE username = $1', [username]);
+        const result = await pool.query(
+            'SELECT * FROM players WHERE username = $1 OR email = $1',
+            [username]
+        );
         console.log('Found user:', result.rows);
         const user = result.rows[0];
         if (user) {
