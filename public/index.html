@@ -198,7 +198,7 @@
         <span id="login-status">Loading...</span>
     </div>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
-    <script src="https://unpkg.com/three@0.134.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.134.0/examples/js/loaders/GLTFLoader.js"></script>
     <script>
         // WebSocket setup
         const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
@@ -210,7 +210,6 @@
         ws.onopen = () => {
             console.log('Connected to WebSocket server');
             addSystemMessage("Connected to server!");
-            // Fetch username and send it to server
             fetch('/username')
                 .then(response => response.json())
                 .then(data => {
@@ -255,7 +254,6 @@
                     } else {
                         console.log('No existing players to add');
                     }
-                    // Resend island data after init
                     if (islands.length > 0) {
                         ws.send(JSON.stringify({
                             type: 'setIslands',
@@ -307,7 +305,6 @@
             addSystemMessage("Disconnected from server!");
         };
 
-        // Scene setup
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 20000);
         const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -315,14 +312,12 @@
         renderer.setClearColor(0x87CEEB, 1);
         document.body.appendChild(renderer.domElement);
 
-        // Lighting
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
         scene.add(ambientLight);
         const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
         directionalLight.position.set(50, 100, 50);
         scene.add(directionalLight);
 
-        // Ambient sound setup
         const oceanWaves = new Audio('audio/zapsplat_nature_ocean_waves_sandy_beach_distant_surf_winter_low_tide_australia_84768.mp3');
         oceanWaves.loop = true;
         oceanWaves.volume = 0.5;
@@ -357,13 +352,11 @@
         
         muteBtn.addEventListener('click', toggleMute);
 
-        // Time system
         const dayNightCycle = 1440;
         let timeOfDay = 0;
         const dayColor = new THREE.Color(0x87CEEB);
         const nightColor = new THREE.Color(0x1C2526);
 
-        // Stars
         const starGeometry = new THREE.BufferGeometry();
         const starCount = 5000;
         const starPositions = new Float32Array(starCount * 3);
@@ -389,7 +382,6 @@
         const boat = new THREE.Group();
         const gltfLoader = new THREE.GLTFLoader();
 
-        // Water
         const waterGeometry = new THREE.PlaneGeometry(100000, 100000, 128, 128);
         const textureLoader = new THREE.TextureLoader();
         const normalMap = textureLoader.load('https://threejs.org/examples/textures/water/Water_1_M_Normal.jpg');
@@ -486,7 +478,7 @@
         const seafloor = createSeaFloor();
         scene.add(seafloor);
 
-        let boatSpawnPos = new THREE.Vector3(0, 0, 0); // Placeholder, updated in 'init'
+        let boatSpawnPos = new THREE.Vector3(0, 0, 0);
         const backDirection = new THREE.Vector3(0, 0, 1).applyQuaternion(boat.quaternion);
         const heading = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
 
@@ -771,20 +763,17 @@
                     islandModel.scale.set(scale, scale, scale);
                     scene.add(islandModel);
 
-                    // Calculate bounding box
                     const box = new THREE.Box3().setFromObject(islandModel);
                     const size = new THREE.Vector3();
                     box.getSize(size);
                     const center = new THREE.Vector3();
                     box.getCenter(center);
 
-                    // Create invisible collider (optional, for client-side visuals)
                     const colliderGeometry = new THREE.SphereGeometry(Math.max(size.x, size.z) / 2, 32, 32);
                     const collider = new THREE.Mesh(colliderGeometry, invisibleMaterial);
                     collider.position.copy(center);
                     scene.add(collider);
 
-                    // Store island data
                     islands.push({
                         mesh: collider,
                         position: center,
@@ -792,7 +781,6 @@
                         type: 'sphere'
                     });
 
-                    // Send to server if connected
                     if (ws.readyState === WebSocket.OPEN) {
                         ws.send(JSON.stringify({
                             type: 'setIslands',
@@ -804,7 +792,6 @@
                         }));
                     }
 
-                    // Add number sprite
                     const numberSprite = createNumberSprite(number);
                     numberSprite.position.set(position.x, position.y + 100, position.z);
                     scene.add(numberSprite);
