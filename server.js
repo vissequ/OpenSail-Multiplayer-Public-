@@ -12,12 +12,7 @@ const server = new WebSocket.Server({ server: httpServer });
 
 const players = new Map();
 const BOAT_RADIUS = 40;
-
-const islands = [
-    { x: 1250, z: -750, radius: 150 * 15 },
-    { x: 15000, z: 15000, radius: 150 * 19 },
-    { x: -5000, z: -5000, radius: 150 * 19.5 }
-];
+let islands = []; // Dynamic, updated by client
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL
@@ -252,16 +247,19 @@ server.on('connection', async (socket) => {
             console.log(`Received message from ${socketId}:`, data);
 
             if (data.type === 'setUsername') {
-                username = data.username || username; // Update from client
+                username = data.username || username;
                 players.get(socketId).username = username;
                 console.log(`Username set for ${socketId} to ${username}`);
                 broadcast({
-                    type: 'playerJoined', // Re-broadcast with updated username
+                    type: 'playerJoined',
                     socketId,
                     username,
                     position: players.get(socketId).position,
                     rotation: players.get(socketId).rotation
                 }, socket);
+            } else if (data.type === 'setIslands') {
+                islands = data.islands || [];
+                console.log('Islands updated from client:', islands);
             } else if (data.type === 'chat') {
                 console.log(`Broadcasting chat message from ${players.get(socketId).username}: ${data.message}`);
                 broadcast({
@@ -275,6 +273,8 @@ server.on('connection', async (socket) => {
                 const newRotation = data.rotation;
 
                 let canMove = true;
+                let bounceVector = { x: 0, z: 0 };
+
                 for (const [otherId, otherPlayer] of players) {
                     if (otherId === socketId) continue;
 
@@ -285,18 +285,30 @@ server.on('connection', async (socket) => {
                     if (distance < BOAT_RADIUS * 2) {
                         canMove = false;
                         console.log(`Collision detected between ${socketId} and ${otherId}`);
+                        const magnitude = Math.sqrt(dx * dx + dz * dz);
+                        if (magnitude > 0) {
+                            bounceVector.x = (dx / magnitude) * (BOAT_RADIUS * 2 - distance);
+                            bounceVector.z = (dz / magnitude) * (BOAT_RADIUS * 2 - distance);
+                        }
                         break;
                     }
                 }
 
-                for (const island of islands) {
-                    const dx = newPosition.x - island.x;
-                    const dz = newPosition.z - island.z;
-                    const distance = Math.sqrt(dx * dx + dz * dz);
-                    if (distance < BOAT_RADIUS + island.radius) {
-                        canMove = false;
-                        console.log(`Collision with island at (${island.x}, ${island.z})`);
-                        break;
+                if (canMove) {
+                    for (const island of islands) {
+                        const dx = newPosition.x - island.x;
+                        const dz = newPosition.z - island.z;
+                        const distance = Math.sqrt(dx * dx + dz * dz);
+                        if (distance < BOAT_RADIUS + island.radius) {
+                            canMove = false;
+                            console.log(`Collision with island at (${island.x}, ${island.z})`);
+                            const magnitude = Math.sqrt(dx * dx + dz * dz);
+                            if (magnitude > 0) {
+                                bounceVector.x = (dx / magnitude) * (BOAT_RADIUS + island.radius - distance);
+                                bounceVector.z = (dz / magnitude) * (BOAT_RADIUS + island.radius - distance);
+                            }
+                            break;
+                        }
                     }
                 }
 
@@ -304,6 +316,8 @@ server.on('connection', async (socket) => {
                     player.position = newPosition;
                     player.rotation = newRotation;
                 } else {
+                    player.position.x = player.position.x + bounceVector.x;
+                    player.position.z = player.position.z + bounceVector.z;
                     newPosition.x = player.position.x;
                     newPosition.z = player.position.z;
                 }
