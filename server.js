@@ -12,7 +12,7 @@ const server = new WebSocket.Server({ server: httpServer });
 
 const players = new Map();
 const BOAT_RADIUS = 40;
-let islands = []; // Dynamic, updated by client
+let islands = [];
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL
@@ -31,7 +31,6 @@ app.use(session({
     cookie: { maxAge: 30 * 24 * 60 * 60 * 1000 }
 }));
 
-// Table setup
 (async () => {
     try {
         await pool.query(`
@@ -158,7 +157,6 @@ app.get('/username', async (req, res) => {
     }
 });
 
-// Spawn position function
 function getRandomSpawnPosition() {
     const spawnArea = { minX: -10000, maxX: 10000, minZ: -10000, maxZ: 10000 };
     const maxAttempts = 50;
@@ -202,13 +200,12 @@ function getRandomSpawnPosition() {
     return { x: -8000, y: 10, z: -8000 };
 }
 
-// WebSocket logic
 server.on('connection', async (socket) => {
     const socketId = Date.now().toString() + Math.random().toString(36).substr(2, 9);
     console.log(`Player ${socketId} connected`);
 
     const spawnPosition = getRandomSpawnPosition();
-    let username = `Player_${socketId.substr(-4)}`; // Default until client sends it
+    let username = `Player_${socketId.substr(-4)}`;
 
     players.set(socketId, {
         socket,
@@ -232,13 +229,18 @@ server.on('connection', async (socket) => {
     broadcastPlayerCount();
 
     setTimeout(() => {
-        broadcast({
-            type: 'playerJoined',
-            socketId,
-            username: players.get(socketId).username,
-            position: players.get(socketId).position,
-            rotation: players.get(socketId).rotation
-        }, socket);
+        const player = players.get(socketId);
+        if (player) { // Guard against undefined
+            broadcast({
+                type: 'playerJoined',
+                socketId,
+                username: player.username,
+                position: player.position,
+                rotation: player.rotation
+            }, socket);
+        } else {
+            console.warn(`Player ${socketId} not found for playerJoined broadcast`);
+        }
     }, 100);
 
     socket.on('message', (message) => {
@@ -248,86 +250,94 @@ server.on('connection', async (socket) => {
 
             if (data.type === 'setUsername') {
                 username = data.username || username;
-                players.get(socketId).username = username;
-                console.log(`Username set for ${socketId} to ${username}`);
-                broadcast({
-                    type: 'playerJoined',
-                    socketId,
-                    username,
-                    position: players.get(socketId).position,
-                    rotation: players.get(socketId).rotation
-                }, socket);
+                const player = players.get(socketId);
+                if (player) {
+                    player.username = username;
+                    console.log(`Username set for ${socketId} to ${username}`);
+                    broadcast({
+                        type: 'playerJoined',
+                        socketId,
+                        username,
+                        position: player.position,
+                        rotation: player.rotation
+                    }, socket);
+                }
             } else if (data.type === 'setIslands') {
                 islands = data.islands || [];
                 console.log('Islands updated from client:', islands);
             } else if (data.type === 'chat') {
-                console.log(`Broadcasting chat message from ${players.get(socketId).username}: ${data.message}`);
-                broadcast({
-                    type: 'chat',
-                    username: players.get(socketId).username,
-                    message: data.message
-                });
+                const player = players.get(socketId);
+                if (player) {
+                    console.log(`Broadcasting chat message from ${player.username}: ${data.message}`);
+                    broadcast({
+                        type: 'chat',
+                        username: player.username,
+                        message: data.message
+                    });
+                }
             } else if (data.type === 'update') {
                 const player = players.get(socketId);
-                const newPosition = data.position;
-                const newRotation = data.rotation;
+                if (player) {
+                    const newPosition = data.position;
+                    const newRotation = data.rotation;
 
-                let canMove = true;
-                let bounceVector = { x: 0, z: 0 };
+                    let canMove = true;
+                    let bounceVector = { x: 0, z: 0 };
 
-                for (const [otherId, otherPlayer] of players) {
-                    if (otherId === socketId) continue;
+                    for (const [otherId, otherPlayer] of players) {
+                        if (otherId === socketId) continue;
 
-                    const dx = newPosition.x - otherPlayer.position.x;
-                    const dz = newPosition.z - otherPlayer.position.z;
-                    const distance = Math.sqrt(dx * dx + dz * dz);
-
-                    if (distance < BOAT_RADIUS * 2) {
-                        canMove = false;
-                        console.log(`Collision detected between ${socketId} and ${otherId}`);
-                        const magnitude = Math.sqrt(dx * dx + dz * dz);
-                        if (magnitude > 0) {
-                            bounceVector.x = (dx / magnitude) * (BOAT_RADIUS * 2 - distance);
-                            bounceVector.z = (dz / magnitude) * (BOAT_RADIUS * 2 - distance);
-                        }
-                        break;
-                    }
-                }
-
-                if (canMove) {
-                    for (const island of islands) {
-                        const dx = newPosition.x - island.x;
-                        const dz = newPosition.z - island.z;
+                        const dx = newPosition.x - otherPlayer.position.x;
+                        const dz = newPosition.z - otherPlayer.position.z;
                         const distance = Math.sqrt(dx * dx + dz * dz);
-                        if (distance < BOAT_RADIUS + island.radius) {
+
+                        if (distance < BOAT_RADIUS * 2) {
                             canMove = false;
-                            console.log(`Collision with island at (${island.x}, ${island.z})`);
+                            console.log(`Collision detected between ${socketId} and ${otherId}`);
                             const magnitude = Math.sqrt(dx * dx + dz * dz);
                             if (magnitude > 0) {
-                                bounceVector.x = (dx / magnitude) * (BOAT_RADIUS + island.radius - distance);
-                                bounceVector.z = (dz / magnitude) * (BOAT_RADIUS + island.radius - distance);
+                                bounceVector.x = (dx / magnitude) * (BOAT_RADIUS * 2 - distance);
+                                bounceVector.z = (dz / magnitude) * (BOAT_RADIUS * 2 - distance);
                             }
                             break;
                         }
                     }
-                }
 
-                if (canMove) {
-                    player.position = newPosition;
-                    player.rotation = newRotation;
-                } else {
-                    player.position.x = player.position.x + bounceVector.x;
-                    player.position.z = player.position.z + bounceVector.z;
-                    newPosition.x = player.position.x;
-                    newPosition.z = player.position.z;
-                }
+                    if (canMove) {
+                        for (const island of islands) {
+                            const dx = newPosition.x - island.x;
+                            const dz = newPosition.z - island.z;
+                            const distance = Math.sqrt(dx * dx + dz * dz);
+                            if (distance < BOAT_RADIUS + island.radius) {
+                                canMove = false;
+                                console.log(`Collision with island at (${island.x}, ${island.z})`);
+                                const magnitude = Math.sqrt(dx * dx + dz * dz);
+                                if (magnitude > 0) {
+                                    bounceVector.x = (dx / magnitude) * (BOAT_RADIUS + island.radius - distance);
+                                    bounceVector.z = (dz / magnitude) * (BOAT_RADIUS + island.radius - distance);
+                                }
+                                break;
+                            }
+                        }
+                    }
 
-                broadcast({
-                    type: 'update',
-                    socketId,
-                    position: newPosition,
-                    rotation: newRotation
-                }, socket);
+                    if (canMove) {
+                        player.position = newPosition;
+                        player.rotation = newRotation;
+                    } else {
+                        player.position.x = player.position.x + bounceVector.x;
+                        player.position.z = player.position.z + bounceVector.z;
+                        newPosition.x = player.position.x;
+                        newPosition.z = player.position.z;
+                    }
+
+                    broadcast({
+                        type: 'update',
+                        socketId,
+                        position: newPosition,
+                        rotation: newRotation
+                    }, socket);
+                }
             }
         } catch (e) {
             console.error(`Error processing message from ${socketId}:`, e);
