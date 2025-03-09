@@ -201,112 +201,111 @@
     <script src="https://unpkg.com/three@0.134.0/examples/js/loaders/GLTFLoader.js"></script>
     <script>
         // WebSocket setup
-const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
-let socketId = null;
-const otherPlayers = new Map();
-const BOAT_RADIUS = 40;
-let isInitialized = false;
+        const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
+        let socketId = null;
+        const otherPlayers = new Map();
+        const BOAT_RADIUS = 40;
+        let isInitialized = false;
 
-ws.onopen = () => {
-    console.log('Connected to WebSocket server');
-    addSystemMessage("Connected to server!");
-    // Fetch username and send it to server
-    fetch('/username')
-        .then(response => response.json())
-        .then(data => {
-            if (data.username) {
-                ws.send(JSON.stringify({ type: 'setUsername', username: data.username }));
-                const status = document.getElementById('login-status');
-                status.textContent = `Logged In as ${data.username}`;
-            } else {
-                document.getElementById('login-status').textContent = 'Not Logged In';
-            }
-        })
-        .catch(err => {
-            console.error('Error fetching username:', err);
-            document.getElementById('login-status').textContent = 'Error loading status';
-        });
-};
-
-ws.onmessage = (event) => {
-    const data = JSON.parse(event.data);
-    console.log('Received WebSocket message:', data);
-
-    switch (data.type) {
-        case 'init':
-            socketId = data.socketId;
-            console.log(`Initialized with socketId: ${socketId}`);
-            console.log('Existing players:', data.players);
-            const selfPlayer = data.players.find(player => player.socketId === socketId);
-            if (selfPlayer) {
-                boat.position.set(selfPlayer.position.x, selfPlayer.position.y, selfPlayer.position.z);
-                console.log(`Local boat spawned at x=${boat.position.x.toFixed(2)}, z=${boat.position.z.toFixed(2)}`);
-                isInitialized = true;
-            } else {
-                console.error('Self player not found in init data');
-            }
-            if (data.players && data.players.length > 0) {
-                data.players.forEach(player => {
-                    if (player.socketId !== socketId) {
-                        console.log(`Adding existing player ${player.socketId} at x=${player.position.x.toFixed(2)}, z=${player.position.z.toFixed(2)}`);
-                        addOtherPlayer(player);
+        ws.onopen = () => {
+            console.log('Connected to WebSocket server');
+            addSystemMessage("Connected to server!");
+            // Fetch username and send it to server
+            fetch('/username')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.username) {
+                        ws.send(JSON.stringify({ type: 'setUsername', username: data.username }));
+                        const status = document.getElementById('login-status');
+                        status.textContent = `Logged In as ${data.username}`;
+                    } else {
+                        document.getElementById('login-status').textContent = 'Not Logged In';
                     }
+                })
+                .catch(err => {
+                    console.error('Error fetching username:', err);
+                    document.getElementById('login-status').textContent = 'Error loading status';
                 });
-            } else {
-                console.log('No existing players to add');
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            console.log('Received WebSocket message:', data);
+
+            switch (data.type) {
+                case 'init':
+                    socketId = data.socketId;
+                    console.log(`Initialized with socketId: ${socketId}`);
+                    console.log('Existing players:', data.players);
+                    const selfPlayer = data.players.find(player => player.socketId === socketId);
+                    if (selfPlayer) {
+                        boat.position.set(selfPlayer.position.x, selfPlayer.position.y, selfPlayer.position.z);
+                        console.log(`Local boat spawned at x=${boat.position.x.toFixed(2)}, z=${boat.position.z.toFixed(2)}`);
+                        isInitialized = true;
+                    } else {
+                        console.error('Self player not found in init data');
+                    }
+                    if (data.players && data.players.length > 0) {
+                        data.players.forEach(player => {
+                            if (player.socketId !== socketId) {
+                                console.log(`Adding existing player ${player.socketId} at x=${player.position.x.toFixed(2)}, z=${player.position.z.toFixed(2)}`);
+                                addOtherPlayer(player);
+                            }
+                        });
+                    } else {
+                        console.log('No existing players to add');
+                    }
+                    // Resend island data after init
+                    if (islands.length > 0) {
+                        ws.send(JSON.stringify({
+                            type: 'setIslands',
+                            islands: islands.map(i => ({
+                                x: i.position.x,
+                                z: i.position.z,
+                                radius: i.radius
+                            }))
+                        }));
+                    }
+                    break;
+
+                case 'playerJoined':
+                    console.log(`Player ${data.socketId} joined`);
+                    addOtherPlayer(data);
+                    addSystemMessage(`Player ${data.username} joined the game!`);
+                    break;
+
+                case 'playerLeft':
+                    console.log(`Player ${data.socketId} left`);
+                    removeOtherPlayer(data.socketId);
+                    addSystemMessage(`Player ${data.socketId} left the game!`);
+                    break;
+
+                case 'update':
+                    updateOtherPlayer(data);
+                    if (data.socketId === socketId) {
+                        boat.position.set(data.position.x, data.position.y, data.position.z);
+                        boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
+                    }
+                    break;
+
+                case 'chat':
+                    addChatMessage(data.message, data.username);
+                    break;
+
+                case 'playerCount':
+                    console.log(`Updating player count: ${data.count}`);
+                    document.getElementById('player-count').textContent = `Players Online: ${data.count}`;
+                    break;
+
+                default:
+                    console.log('Unknown message type:', data.type);
             }
-            break;
+        };
 
-        case 'playerJoined':
-            console.log(`Player ${data.socketId} joined`);
-            addOtherPlayer(data);
-            addSystemMessage(`Player ${data.username} joined the game!`);
-            break;
-
-        case 'playerLeft':
-            console.log(`Player ${data.socketId} left`);
-            removeOtherPlayer(data.socketId);
-            addSystemMessage(`Player ${data.socketId} left the game!`);
-            break;
-
-        case 'update':
-            updateOtherPlayer(data);
-            if (data.socketId === socketId) {
-                boat.position.set(data.position.x, data.position.y, data.position.z);
-                boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
-            }
-            break;
-
-        case 'chat':
-            addChatMessage(data.message, data.username);
-            break;
-
-        case 'playerCount':
-            console.log(`Updating player count: ${data.count}`);
-            document.getElementById('player-count').textContent = `Players Online: ${data.count}`;
-            break;
-
-        default:
-            console.log('Unknown message type:', data.type);
-    }
-};
-
-ws.onclose = () => {
-    console.log('Disconnected from WebSocket server');
-    addSystemMessage("Disconnected from server!");
-};
-
-        // Fetch username on load
-        fetch('/username')
-            .then(response => response.json())
-            .then(data => {
-                const status = document.getElementById('login-status');
-                status.textContent = data.username ? `Logged In as ${data.username}` : 'Not Logged In';
-            })
-            .catch(err => {
-                console.error('Error fetching username:', err);
-                document.getElementById('login-status').textContent = 'Error loading status';
-            });
+        ws.onclose = () => {
+            console.log('Disconnected from WebSocket server');
+            addSystemMessage("Disconnected from server!");
+        };
 
         // Scene setup
         const scene = new THREE.Scene();
@@ -341,11 +340,9 @@ ws.onclose = () => {
             }
         }
         
-        // Trigger audio on first interaction
         document.addEventListener('click', startAudio, { once: true });
         document.addEventListener('keydown', startAudio, { once: true });
         
-        // Mute button setup
         const muteBtn = document.getElementById('mute-btn');
         let isMuted = false;
         
@@ -354,7 +351,7 @@ ws.onclose = () => {
             oceanWaves.volume = isMuted ? 0 : 0.5;
             muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
             if (!hasInteracted && !isMuted) {
-                startAudio(); // Start audio if unmuting before interaction
+                startAudio();
             }
         }
         
@@ -507,7 +504,6 @@ ws.onclose = () => {
             (error) => console.error("Error loading sailboat GLB:", error)
         );
 
-        // Do NOT set a default position here
         scene.add(boat);
 
         function createNameSprite(username) {
@@ -766,71 +762,63 @@ ws.onclose = () => {
         const islands = [];
         const invisibleMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
-        const invisibleIsland4Geometry = new THREE.SphereGeometry(150 * 15.25, 32, 32 * 15.25);
-        const invisibleIsland4 = new THREE.Mesh(invisibleIsland4Geometry, invisibleMaterial);
-        invisibleIsland4.position.set(1250, 15, -750);
-        scene.add(invisibleIsland4);
-        islands.push({ mesh: invisibleIsland4, radius: 150 * 15, type: 'sphere' });
+        function loadIsland(modelUrl, position, scale, number) {
+            gltfLoader.load(
+                modelUrl,
+                (gltf) => {
+                    const islandModel = gltf.scene;
+                    islandModel.position.copy(position);
+                    islandModel.scale.set(scale, scale, scale);
+                    scene.add(islandModel);
 
-        gltfLoader.load(
-            'models/an_island_0304224609_texture.glb',
-            (gltf) => {
-                const customIsland4 = gltf.scene;
-                customIsland4.position.set(1250, 55 * 15, -750);
-                customIsland4.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland4);
-                const numberSprite4 = createNumberSprite(4);
-                numberSprite4.position.set(1250, 100, -750);
-                scene.add(numberSprite4);
-                console.log("Custom GLB island 4 loaded at (1250, 55*15, -750)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 4:", error)
-        );
+                    // Calculate bounding box
+                    const box = new THREE.Box3().setFromObject(islandModel);
+                    const size = new THREE.Vector3();
+                    box.getSize(size);
+                    const center = new THREE.Vector3();
+                    box.getCenter(center);
 
-        const invisibleIsland5Geometry = new THREE.SphereGeometry(150 * 15, 32, 32 * 15);
-        const invisibleIsland5 = new THREE.Mesh(invisibleIsland5Geometry, invisibleMaterial);
-        invisibleIsland5.position.set(15000, 15, 15000);
-        scene.add(invisibleIsland5);
-        islands.push({ mesh: invisibleIsland5, radius: 150 * 19, type: 'sphere' });
+                    // Create invisible collider (optional, for client-side visuals)
+                    const colliderGeometry = new THREE.SphereGeometry(Math.max(size.x, size.z) / 2, 32, 32);
+                    const collider = new THREE.Mesh(colliderGeometry, invisibleMaterial);
+                    collider.position.copy(center);
+                    scene.add(collider);
 
-        gltfLoader.load(
-            'models/an_island_0304224041_texture.glb',
-            (gltf) => {
-                const customIsland5 = gltf.scene;
-                customIsland5.position.set(15000, 55 * 15 + 50, 15000);
-                customIsland5.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland5);
-                const numberSprite5 = createNumberSprite(5);
-                numberSprite5.position.set(15000, 100, 15000);
-                scene.add(numberSprite5);
-                console.log("Custom GLB island 5 loaded at (15000, 55*15+50, 15000)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 5:", error)
-        );
+                    // Store island data
+                    islands.push({
+                        mesh: collider,
+                        position: center,
+                        radius: Math.max(size.x, size.z) / 2,
+                        type: 'sphere'
+                    });
 
-        const invisibleIsland6Geometry = new THREE.SphereGeometry(150 * 15, 32, 32 * 15);
-        const invisibleIsland6 = new THREE.Mesh(invisibleIsland6Geometry, invisibleMaterial);
-        invisibleIsland6.position.set(-5000, 15, -5000);
-        scene.add(invisibleIsland6);
-        islands.push({ mesh: invisibleIsland6, radius: 150 * 19.5, type: 'sphere' });
+                    // Send to server if connected
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({
+                            type: 'setIslands',
+                            islands: islands.map(i => ({
+                                x: i.position.x,
+                                z: i.position.z,
+                                radius: i.radius
+                            }))
+                        }));
+                    }
 
-        gltfLoader.load(
-            'models/a_massive_island_0305152131_texture.glb',
-            (gltf) => {
-                const customIsland6 = gltf.scene;
-                customIsland6.position.set(-5000, 55 * 15, -5000);
-                customIsland6.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland6);
-                const numberSprite6 = createNumberSprite(6);
-                numberSprite6.position.set(-5000, 100, -5000);
-                scene.add(numberSprite6);
-                console.log("Custom GLB island 6 loaded at (-5000, 55*15, -5000)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 6:", error)
-        );
+                    // Add number sprite
+                    const numberSprite = createNumberSprite(number);
+                    numberSprite.position.set(position.x, position.y + 100, position.z);
+                    scene.add(numberSprite);
+
+                    console.log(`Loaded island ${number} at (${position.x}, ${position.y}, ${position.z}) with radius ${Math.max(size.x, size.z) / 2}`);
+                },
+                undefined,
+                (error) => console.error(`Error loading island ${number}:`, error)
+            );
+        }
+
+        loadIsland('models/an_island_0304224609_texture.glb', new THREE.Vector3(1250, 55 * 15, -750), 200 * 15, 4);
+        loadIsland('models/an_island_0304224041_texture.glb', new THREE.Vector3(15000, 55 * 15 + 50, 15000), 200 * 15, 5);
+        loadIsland('models/a_massive_island_0305152131_texture.glb', new THREE.Vector3(-5000, 55 * 15, -5000), 200 * 15, 6);
 
         let cameraMode = 1;
         const cameraToggleBtn = document.getElementById('camera-toggle-btn');
@@ -1215,1257 +1203,3 @@ ws.onclose = () => {
     </script>
 </body>
 </html>
-
-<!-- <!DOCTYPE html>
-<html>
-<head>
-    <title>Open Sail</title>
-    <style>
-        body { margin: 0; overflow: hidden; background: #000; }
-        canvas { width: 100%; height: 100%; display: block; }
-        #throttle-bar {
-            position: absolute;
-            top: 50%;
-            left: 20px;
-            width: 20px;
-            height: 200px;
-            background: #333;
-            border: 2px solid #fff;
-            transform: translateY(-50%);
-        }
-        #throttle-indicator {
-            position: absolute;
-            width: 100%;
-            height: 10px;
-            background: #0f0;
-            top: 50%;
-            transform: translateY(-50%);
-            transition: top 0.1s linear;
-        }
-        #throttle-w {
-            position: absolute;
-            top: calc(50% - 120px);
-            left: 20px;
-            width: 20px;
-            text-align: center;
-            color: white;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            font-weight: bold;
-            z-index: 1000;
-        }
-        #throttle-s {
-            position: absolute;
-            top: calc(50% + 110px);
-            left: 20px;
-            width: 20px;
-            text-align: center;
-            color: white;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            font-weight: bold;
-            z-index: 1000;
-        }
-        #speed-meter {
-            position: absolute;
-            top: calc(50% + 130px);
-            left: 20px;
-            width: 60px;
-            text-align: center;
-            color: white;
-            font-family: Arial, sans-serif;
-            font-size: 14px;
-            font-weight: bold;
-            z-index: 1000;
-            background: rgba(0, 0, 0, 0.7);
-            border: 1px solid #fff;
-            border-radius: 3px;
-            padding: 5px;
-        }
-        #camera-toggle-btn {
-            position: absolute;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(-110%);
-            padding: 10px 20px;
-            background: rgba(0, 0, 0, 0.7);
-            color: white;
-            border: 2px solid #fff;
-            border-radius: 5px;
-            cursor: pointer;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            z-index: 1000;
-        }
-        #camera-toggle-btn:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-        #mute-btn {
-            position: absolute;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(10%);
-            padding: 10px 20px;
-            background: rgba(0, 0, 0, 0.7);
-            color: white;
-            border: 2px solid #fff;
-            border-radius: 5px;
-            cursor: pointer;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            z-index: 1000;
-        }
-        #mute-btn:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-        #position-display {
-            position: absolute;
-            bottom: 20px;
-            right: 20px;
-            padding: 10px;
-            background: rgba(0, 0, 0, 0.7);
-            color: white;
-            border: 2px solid #fff;
-            border-radius: 5px;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            z-index: 1000;
-        }
-        #chat-container {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            width: 300px;
-            height: 200px;
-            background: rgba(0, 0, 0, 0.8);
-            border: 2px solid #fff;
-            border-radius: 5px;
-            z-index: 1000;
-            display: flex;
-            flex-direction: column;
-            font-family: Arial, sans-serif;
-        }
-        #chat-display {
-            flex: 1;
-            padding: 10px;
-            overflow-y: auto;
-            color: white;
-            font-size: 14px;
-        }
-        #chat-input {
-            width: calc(100% - 20px);
-            padding: 5px;
-            margin: 5px;
-            background: #333;
-            border: 1px solid #fff;
-            border-radius: 3px;
-            color: white;
-            font-size: 14px;
-            outline: none;
-        }
-        #chat-input:focus {
-            border-color: #0f0;
-        }
-        #chat-display p {
-            margin: 5px 0;
-        }
-        #player-count {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            padding: 5px 10px;
-            background: rgba(0, 0, 0, 0.7);
-            color: white;
-            border: 2px solid #fff;
-            border-radius: 5px;
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            z-index: 1000;
-        }
-        #username-container {
-            position: absolute;
-            bottom: 20px;
-            left: 20px;
-            padding: 10px;
-            background: rgba(0, 0, 0, 0.7);
-            border: 2px solid #fff;
-            border-radius: 5px;
-            font-family: Arial, sans-serif;
-            z-index: 1000;
-        }
-        #username-input {
-            padding: 5px;
-            margin-right: 5px;
-            background: #333;
-            border: 1px solid #fff;
-            border-radius: 3px;
-            color: white;
-            font-size: 14px;
-            outline: none;
-        }
-        #username-input:focus {
-            border-color: #0f0;
-        }
-        #set-username-btn {
-            padding: 5px 10px;
-            background: #555;
-            border: 1px solid #fff;
-            border-radius: 3px;
-            color: white;
-            cursor: pointer;
-        }
-        #set-username-btn:hover {
-            background: #777;
-        }
-    </style>
-</head>
-<body>
-    <div id="throttle-bar">
-        <div id="throttle-w">W</div>
-        <div id="throttle-indicator"></div>
-        <div id="throttle-s">S</div>
-    </div>
-    <div id="speed-meter">0 knots</div>
-    <button id="camera-toggle-btn">Third-Person View</button>
-    <button id="mute-btn">Mute</button>
-    <div id="position-display">X: 0, Y: 0, Z: 0</div>
-    <div id="chat-container">
-        <div id="chat-display"></div>
-        <input type="text" id="chat-input" placeholder="Press Enter to chat..." maxlength="100">
-    </div>
-    <div id="player-count">Players Online: 0</div>
-    <div id="username-container">
-        <input type="text" id="username-input" placeholder="Set username..." maxlength="20">
-        <button id="set-username-btn">Set</button>
-    </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
-    <script src="https://unpkg.com/three@0.134.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script>
-        // WebSocket setup
-        const ws = new WebSocket('wss://opensail-mutiplayer-production.up.railway.app');
-        let socketId = null;
-        const otherPlayers = new Map();
-        const BOAT_RADIUS = 40;
-        let isInitialized = false;
-
-        ws.onopen = () => {
-            console.log('Connected to WebSocket server');
-            addSystemMessage("Connected to server!");
-        };
-
-        ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        console.log('Received WebSocket message:', data);
-
-        switch (data.type) {
-            case 'init':
-                socketId = data.socketId;
-                console.log(`Initialized with socketId: ${socketId}`);
-                console.log('Existing players:', data.players);
-                const selfPlayer = data.players.find(player => player.socketId === socketId);
-                if (selfPlayer) {
-                    boat.position.set(selfPlayer.position.x, selfPlayer.position.y, selfPlayer.position.z);
-                    console.log(`Local boat spawned at x=${boat.position.x.toFixed(2)}, z=${boat.position.z.toFixed(2)}`);
-                    isInitialized = true; // Mark as initialized
-                } else {
-                    console.error('Self player not found in init data');
-                }
-                if (data.players && data.players.length > 0) {
-                    data.players.forEach(player => {
-                        if (player.socketId !== socketId) {
-                            console.log(`Adding existing player ${player.socketId} at x=${player.position.x.toFixed(2)}, z=${player.position.z.toFixed(2)}`);
-                            addOtherPlayer(player);
-                        }
-                    });
-                } else {
-                    console.log('No existing players to add');
-                }
-                break;
-
-                case 'playerJoined':
-                    console.log(`Player ${data.socketId} joined`);
-                    addOtherPlayer(data);
-                    addSystemMessage(`Player ${data.username} joined the game!`);
-                    break;
-
-                case 'playerLeft':
-                    console.log(`Player ${data.socketId} left`);
-                    removeOtherPlayer(data.socketId);
-                    addSystemMessage(`Player ${data.socketId} left the game!`);
-                    break;
-
-                case 'update':
-                    updateOtherPlayer(data);
-                    if (data.socketId === socketId) {
-                        boat.position.set(data.position.x, data.position.y, data.position.z);
-                        boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
-                    }
-                    break;
-
-                case 'updateUsername':
-                    updateOtherPlayerUsername(data);
-                    addSystemMessage(`Player ${data.socketId} changed name to ${data.username}`);
-                    break;
-
-                case 'chat':
-                    addChatMessage(data.message, data.username);
-                    break;
-
-                case 'playerCount':
-                    console.log(`Updating player count: ${data.count}`);
-                    document.getElementById('player-count').textContent = `Players Online: ${data.count}`;
-                    break;
-
-                default:
-                    console.log('Unknown message type:', data.type);
-            }
-        };
-
-        ws.onclose = () => {
-            console.log('Disconnected from WebSocket server');
-            addSystemMessage("Disconnected from server!");
-        };
-
-        // Scene setup
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 20000);
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setClearColor(0x87CEEB, 1);
-        document.body.appendChild(renderer.domElement);
-
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-        scene.add(ambientLight);
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
-        directionalLight.position.set(50, 100, 50);
-        scene.add(directionalLight);
-
-        // Ambient sound setup
-        const oceanWaves = new Audio('audio/zapsplat_nature_ocean_waves_sandy_beach_distant_surf_winter_low_tide_australia_84768.mp3');
-        oceanWaves.loop = true;
-        oceanWaves.volume = 0.5;
-        
-        let hasInteracted = false;
-        
-        function startAudio() {
-            if (!hasInteracted) {
-                oceanWaves.play().then(() => {
-                    console.log("Ocean waves audio started successfully");
-                    hasInteracted = true;
-                }).catch(error => {
-                    console.log("Audio play failed:", error);
-                });
-            }
-        }
-        
-        // Trigger audio on first interaction
-        document.addEventListener('click', startAudio, { once: true });
-        document.addEventListener('keydown', startAudio, { once: true });
-        
-        // Mute button setup
-        const muteBtn = document.getElementById('mute-btn');
-        let isMuted = false;
-        
-        function toggleMute() {
-            isMuted = !isMuted;
-            oceanWaves.volume = isMuted ? 0 : 0.5;
-            muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
-            if (!hasInteracted && !isMuted) {
-                startAudio(); // Start audio if unmuting before interaction
-            }
-        }
-        
-        muteBtn.addEventListener('click', toggleMute);
-
-        // Time system
-        const dayNightCycle = 1440;
-        let timeOfDay = 0;
-        const dayColor = new THREE.Color(0x87CEEB);
-        const nightColor = new THREE.Color(0x1C2526);
-
-        // Stars
-        const starGeometry = new THREE.BufferGeometry();
-        const starCount = 5000;
-        const starPositions = new Float32Array(starCount * 3);
-        const starOpacities = new Float32Array(starCount);
-        for (let i = 0; i < starCount; i++) {
-            starPositions[i * 3] = (Math.random() - 0.5) * 20000;
-            starPositions[i * 3 + 1] = Math.random() * 10000;
-            starPositions[i * 3 + 2] = (Math.random() - 0.5) * 20000;
-            starOpacities[i] = 0;
-        }
-        starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-        starGeometry.setAttribute('opacity', new THREE.BufferAttribute(starOpacities, 1));
-        const starMaterial = new THREE.PointsMaterial({
-            color: 0xffffff,
-            size: 2,
-            transparent: true,
-            opacity: 0,
-            vertexColors: false
-        });
-        const stars = new THREE.Points(starGeometry, starMaterial);
-        scene.add(stars);
-
-        const boat = new THREE.Group();
-        const gltfLoader = new THREE.GLTFLoader();
-
-        // Water
-        const waterGeometry = new THREE.PlaneGeometry(100000, 100000, 128, 128);
-        const textureLoader = new THREE.TextureLoader();
-        const normalMap = textureLoader.load('https://threejs.org/examples/textures/water/Water_1_M_Normal.jpg');
-        normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
-        const waterMaterial = new THREE.ShaderMaterial({
-            uniforms: {
-                time: { value: 0 },
-                playerPos: { value: new THREE.Vector3(0, 0, 0) },
-                color: { value: new THREE.Color(0x1E90FF) },
-                normalMap: { value: normalMap },
-                waveSpeed: { value: 0.15 },
-                cameraDir: { value: new THREE.Vector3(0, 0, -1) },
-                waveAmplitude: { value: 3.0 },
-                waveFrequency: { value: 0.05 },
-                opacity: { value: 0.5 }
-            },
-            vertexShader: `
-                varying vec2 vUv;
-                varying vec3 vWorldPos;
-                uniform vec3 playerPos;
-                uniform float time;
-                uniform float waveSpeed;
-                uniform float waveAmplitude;
-                uniform float waveFrequency;
-                uniform vec3 cameraDir;
-
-                void main() {
-                    vUv = uv;
-                    vec3 pos = position;
-                    vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
-
-                    vec2 waveDir1 = vec2(1.0, 0.0);
-                    vec2 waveDir2 = vec2(0.0, 1.0);
-
-                    float wavePhase1 = dot(vec2(pos.x, pos.z), waveDir1) * waveFrequency + time * waveSpeed;
-                    float wave1 = sin(wavePhase1) * waveAmplitude;
-                    wave1 += sin(wavePhase1 * 2.0) * waveAmplitude * 0.5;
-                    wave1 += sin(wavePhase1 * 0.5) * waveAmplitude * 0.3;
-
-                    float wavePhase2 = dot(vec2(pos.x, pos.z), waveDir2) * waveFrequency * 0.8 + time * waveSpeed * 0.7;
-                    float wave2 = sin(wavePhase2) * waveAmplitude * 0.7;
-                    wave2 += sin(wavePhase2 * 2.0) * waveAmplitude * 0.35;
-                    wave2 += sin(wavePhase2 * 0.5) * waveAmplitude * 0.2;
-
-                    pos.y += (wave1 + wave2) * 0.5;
-
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-                }
-            `,
-            fragmentShader: `
-                uniform vec3 color;
-                uniform sampler2D normalMap;
-                uniform vec3 playerPos;
-                uniform float time;
-                uniform float waveSpeed;
-                uniform vec3 cameraDir;
-                uniform float opacity;
-                varying vec2 vUv;
-                varying vec3 vWorldPos;
-
-                void main() {
-                    vec2 waveDir = normalize(cameraDir.xz);
-                    vec2 uvOffset = vUv + waveDir * time * waveSpeed * 0.1;
-                    vec3 normal = texture2D(normalMap, uvOffset).rgb;
-
-                    vec3 lightDir = normalize(vec3(50.0, 100.0, 50.0) - vWorldPos);
-                    vec3 norm = normalize(normal * 2.0 - 1.0);
-                    float diff = max(dot(norm, lightDir), 0.0);
-                    vec3 viewDir = normalize(cameraDir);
-                    vec3 reflectDir = reflect(-lightDir, norm);
-                    float spec = pow(max(dot(viewDir, reflectDir), 0.0), 32.0) * 0.5;
-
-                    vec3 finalColor = color * (0.4 + diff * 0.6) + vec3(1.0, 1.0, 1.0) * spec;
-                    gl_FragColor = vec4(finalColor, opacity);
-                }
-            `,
-            side: THREE.DoubleSide,
-            transparent: true
-        });
-        const water = new THREE.Mesh(waterGeometry, waterMaterial);
-        water.rotation.x = -Math.PI / 2;
-        water.position.set(0, 0, 0);
-        scene.add(water);
-
-        function createSeaFloor(size = 100000, color = 0x2F4F4F, depth = -50) {
-            const seafloorGeometry = new THREE.PlaneGeometry(size, size);
-            const seafloorMaterial = new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide });
-            const seafloor = new THREE.Mesh(seafloorGeometry, seafloorMaterial);
-            seafloor.rotation.x = -Math.PI / 2;
-            seafloor.position.set(0, depth, 0);
-            return seafloor;
-        }
-
-        const seafloor = createSeaFloor();
-        scene.add(seafloor);
-
-        let boatSpawnPos = new THREE.Vector3(0, 0, 0); // Placeholder, updated in 'init'
-        const backDirection = new THREE.Vector3(0, 0, 1).applyQuaternion(boat.quaternion);
-        const heading = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
-
-
-
-        gltfLoader.load(
-            'models/sailboat3.glb',
-            (gltf) => {
-                const sailboatModel = gltf.scene;
-                sailboatModel.scale.set(20, 20, 20);
-                sailboatModel.position.set(0, 10, 0);
-                sailboatModel.rotation.y = Math.PI / -2;
-                boat.add(sailboatModel);
-                console.log("Sailboat GLB loaded");
-            },
-            undefined,
-            (error) => console.error("Error loading sailboat GLB:", error)
-        );
-
-        // Do NOT set a default position here
-        scene.add(boat);
-
-        function createNameSprite(username) {
-            const canvas = document.createElement('canvas');
-            canvas.width = 128;
-            canvas.height = 32;
-            const context = canvas.getContext('2d');
-            context.fillStyle = 'rgba(0, 0, 0, 0.5)';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.font = 'bold 20px Arial';
-            context.fillStyle = 'white';
-            context.textAlign = 'center';
-            context.textBaseline = 'middle';
-            context.fillText(username, canvas.width / 2, canvas.height / 2);
-
-            const texture = new THREE.CanvasTexture(canvas);
-            const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
-            const sprite = new THREE.Sprite(spriteMaterial);
-            sprite.scale.set(20, 5, 1);
-            return sprite;
-        }
-
-        function addOtherPlayer(data) {
-            console.log(`Adding other player ${data.socketId} with username ${data.username} at position`, data.position);
-            const otherBoat = new THREE.Group();
-            otherBoat.userData.socketId = data.socketId;
-
-            const placeholderGeometry = new THREE.BoxGeometry(10, 10, 10);
-            const placeholderMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
-            const placeholder = new THREE.Mesh(placeholderGeometry, placeholderMaterial);
-            placeholder.position.set(0, 10, 0);
-            otherBoat.add(placeholder);
-
-            gltfLoader.load(
-                'models/sailboat3.glb',
-                (gltf) => {
-                    console.log(`Other boat GLB loaded for ${data.socketId}`);
-                    otherBoat.remove(placeholder);
-                    const sailboatModel = gltf.scene;
-                    sailboatModel.scale.set(20, 20, 20);
-                    sailboatModel.position.set(0, 10, 0);
-                    sailboatModel.rotation.y = Math.PI / -2;
-                    otherBoat.add(sailboatModel);
-                },
-                undefined,
-                (error) => console.error(`Error loading other boat GLB for ${data.socketId}:`, error)
-            );
-
-            const nameSprite = createNameSprite(data.username);
-            nameSprite.position.set(0, 40, 0);
-            otherBoat.add(nameSprite);
-
-            otherBoat.position.set(data.position.x, data.position.y, data.position.z);
-            otherBoat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
-            scene.add(otherBoat);
-
-            otherPlayers.set(data.socketId, {
-                boat: otherBoat,
-                nameSprite: nameSprite,
-                position: data.position,
-                rotation: data.rotation,
-                username: data.username
-            });
-            console.log(`Current otherPlayers map:`, Array.from(otherPlayers.keys()));
-        }
-
-        function updateOtherPlayer(data) {
-            const player = otherPlayers.get(data.socketId);
-            if (player) {
-                player.position = data.position;
-                player.rotation = data.rotation;
-                player.boat.position.set(data.position.x, data.position.y, data.position.z);
-                player.boat.rotation.set(data.rotation.x || 0, data.rotation.y || 0, data.rotation.z || 0);
-                if (Math.floor(time * 10) % 50 === 0) {
-                    console.log(`Updated player ${data.socketId} position:`, player.boat.position);
-                }
-            } else {
-                console.warn(`Player ${data.socketId} not found in otherPlayers`);
-            }
-        }
-
-        function updateOtherPlayerUsername(data) {
-            const player = otherPlayers.get(data.socketId);
-            if (player) {
-                player.username = data.username;
-                player.nameSprite.material.map.dispose();
-                const newSprite = createNameSprite(data.username);
-                newSprite.position.set(0, 40, 0);
-                player.boat.remove(player.nameSprite);
-                player.boat.add(newSprite);
-                player.nameSprite = newSprite;
-            }
-        }
-
-        function removeOtherPlayer(socketId) {
-            const player = otherPlayers.get(socketId);
-            if (player) {
-                scene.remove(player.boat);
-                player.nameSprite.material.map.dispose();
-                player.nameSprite.material.dispose();
-                otherPlayers.delete(socketId);
-                console.log(`Removed player ${socketId}. Current otherPlayers:`, Array.from(otherPlayers.keys()));
-            }
-        }
-
-        function createSeagull() {
-            const seagull = new THREE.Group();
-            const bodyGeometry = new THREE.SphereGeometry(2, 8, 8);
-            const bodyMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-            body.position.set(0, 0, 0);
-            seagull.add(body);
-
-            const wingGeometry = new THREE.ConeGeometry(2, 4, 4);
-            const wingMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-
-            const leftWing = new THREE.Mesh(wingGeometry, wingMaterial);
-            leftWing.position.set(-3, 0, 0);
-            leftWing.rotation.set(0, Math.PI / 2, 0);
-            seagull.add(leftWing);
-
-            const rightWing = new THREE.Mesh(wingGeometry, wingMaterial);
-            rightWing.position.set(3, 0, 0);
-            rightWing.rotation.set(0, -Math.PI / 2, 0);
-            seagull.add(rightWing);
-
-            const beakGeometry = new THREE.ConeGeometry(0.5, 1, 4);
-            const beakMaterial = new THREE.MeshBasicMaterial({ color: 0xffa500 });
-            const beak = new THREE.Mesh(beakGeometry, beakMaterial);
-            beak.position.set(0, 0, 2);
-            beak.rotation.set(-Math.PI / 2, 0, 0);
-            seagull.add(beak);
-
-            seagull.userData = { leftWing, rightWing };
-            return seagull;
-        }
-
-        const seagull = createSeagull();
-        const seagullBaseHeight = 300;
-        seagull.position.set(boatSpawnPos.x + 50, boatSpawnPos.y + seagullBaseHeight, boatSpawnPos.z + 50);
-        console.log("Seagull initial Y position:", seagull.position.y);
-        scene.add(seagull);
-
-        function createCloud() {
-            const cloud = new THREE.Group();
-            const cloudMaterial = new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.9 });
-
-            const sphereCount = 6;
-            const scaleFactor = 100;
-            for (let i = 0; i < sphereCount; i++) {
-                const radius = (10 + Math.random() * 5) * scaleFactor;
-                const sphereGeometry = new THREE.SphereGeometry(radius, 6, 6);
-                const sphere = new THREE.Mesh(sphereGeometry, cloudMaterial);
-                const x = (Math.random() - 0.5) * 30 * scaleFactor;
-                const y = (Math.random() - 0.5) * 10 * scaleFactor;
-                const z = (Math.random() - 0.5) * 30 * scaleFactor;
-                sphere.position.set(x, y, z);
-                cloud.add(sphere);
-            }
-            return cloud;
-        }
-
-        const clouds = [];
-        const cloudCount = 5;
-        const spreadFactor = 50;
-        for (let i = 0; i < cloudCount; i++) {
-            const cloud = createCloud();
-            const x = boatSpawnPos.x + (Math.random() - 0.5) * 1000 * spreadFactor;
-            const y = boatSpawnPos.y + 10000;
-            const z = boatSpawnPos.z + (Math.random() - 0.5) * 1000 * spreadFactor;
-            cloud.position.set(x, y, z);
-            cloud.userData = {
-                initialX: x,
-                initialY: y,
-                initialZ: z,
-                phaseOffset: Math.random() * Math.PI * 2
-            };
-            clouds.push(cloud);
-            scene.add(cloud);
-        }
-
-        function createFish() {
-            const fish = new THREE.Group();
-            const bodyGeometry = new THREE.ConeGeometry(2, 5, 6);
-            const bodyMaterial = new THREE.MeshBasicMaterial({ color: 0xFF4500 });
-            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-            body.rotation.x = Math.PI / 2;
-            fish.add(body);
-
-            const tailGeometry = new THREE.ConeGeometry(1.5, 2, 4);
-            const tailMaterial = new THREE.MeshBasicMaterial({ color: 0xFF6347 });
-            const tail = new THREE.Mesh(tailGeometry, tailMaterial);
-            tail.position.z = -3.5;
-            tail.rotation.x = Math.PI / 2;
-            fish.add(tail);
-
-            const finGeometry = new THREE.ConeGeometry(0.5, 1, 4);
-            const finMaterial = new THREE.MeshBasicMaterial({ color: 0xFF6347 });
-
-            const leftFin = new THREE.Mesh(finGeometry, finMaterial);
-            leftFin.position.set(-1.5, 0, 0);
-            leftFin.rotation.z = Math.PI / 4;
-            fish.add(leftFin);
-
-            const rightFin = new THREE.Mesh(finGeometry, finMaterial);
-            rightFin.position.set(1.5, 0, 0);
-            rightFin.rotation.z = -Math.PI / 4;
-            fish.add(rightFin);
-
-            fish.scale.set(3, 3, 3);
-            fish.userData = { tail };
-            return fish;
-        }
-
-        const island4Pos = new THREE.Vector3(1250, 15, -750);
-        const island6Pos = new THREE.Vector3(-5000, 15, -5000);
-        const islandRadius = 150 * 15;
-
-        const midPoint = new THREE.Vector3(
-            (island4Pos.x + island6Pos.x) / 2,
-            (island4Pos.y + island6Pos.y) / 2,
-            (island4Pos.z + island6Pos.z) / 2
-        );
-
-        const fishList = [];
-        const fishCount = 10;
-        for (let i = 0; i < fishCount; i++) {
-            const fish = createFish();
-            let x, z;
-            let distanceToIsland4, distanceToIsland6;
-            do {
-                x = midPoint.x + (Math.random() - 0.5) * 1000;
-                z = midPoint.z + (Math.random() - 0.5) * 1000;
-                distanceToIsland4 = Math.sqrt((x - island4Pos.x) ** 2 + (z - island4Pos.z) ** 2);
-                distanceToIsland6 = Math.sqrt((x - island6Pos.x) ** 2 + (z - island6Pos.z) ** 2);
-            } while (distanceToIsland4 < islandRadius + 500 || distanceToIsland6 < islandRadius + 500);
-            const y = -5 - Math.random() * 2;
-            fish.position.set(x, y, z);
-            console.log(`Fish ${i} initial position: X=${x.toFixed(2)}, Y=${y.toFixed(2)}, Z=${z.toFixed(2)}`);
-            fish.userData.initialX = x - midPoint.x;
-            fish.userData.initialY = y;
-            fish.userData.initialZ = z - midPoint.z;
-            fish.userData.phaseOffset = Math.random() * Math.PI * 2;
-            fish.userData.speed = 0.5 + Math.random() * 0.5;
-            fishList.push(fish);
-            scene.add(fish);
-        }
-
-        function createNumberSprite(number) {
-            const canvas = document.createElement('canvas');
-            canvas.width = 128;
-            canvas.height = 128;
-            const context = canvas.getContext('2d');
-            context.fillStyle = 'rgba(0, 0, 0, 0.5)';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.font = 'bold 60px Arial';
-            context.fillStyle = 'white';
-            context.textAlign = 'center';
-            context.textBaseline = 'middle';
-            context.fillText(number.toString(), canvas.width / 2, canvas.height / 2);
-
-            const texture = new THREE.CanvasTexture(canvas);
-            const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
-            const sprite = new THREE.Sprite(spriteMaterial);
-            sprite.scale.set(50, 50, 1);
-            return sprite;
-        }
-
-        const islands = [];
-        const invisibleMaterial = new THREE.MeshBasicMaterial({ visible: false });
-
-        const invisibleIsland4Geometry = new THREE.SphereGeometry(150 * 15.25, 32, 32 * 15.25);
-        const invisibleIsland4 = new THREE.Mesh(invisibleIsland4Geometry, invisibleMaterial);
-        invisibleIsland4.position.set(1250, 15, -750);
-        scene.add(invisibleIsland4);
-        islands.push({ mesh: invisibleIsland4, radius: 150 * 15, type: 'sphere' });
-
-        gltfLoader.load(
-            'models/an_island_0304224609_texture.glb',
-            (gltf) => {
-                const customIsland4 = gltf.scene;
-                customIsland4.position.set(1250, 55 * 15, -750);
-                customIsland4.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland4);
-                const numberSprite4 = createNumberSprite(4);
-                numberSprite4.position.set(1250, 100, -750);
-                scene.add(numberSprite4);
-                console.log("Custom GLB island 4 loaded at (1250, 55*15, -750)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 4:", error)
-        );
-
-        const invisibleIsland5Geometry = new THREE.SphereGeometry(150 * 15, 32, 32 * 15);
-        const invisibleIsland5 = new THREE.Mesh(invisibleIsland5Geometry, invisibleMaterial);
-        invisibleIsland5.position.set(15000, 15, 15000);
-        scene.add(invisibleIsland5);
-        islands.push({ mesh: invisibleIsland5, radius: 150 * 19, type: 'sphere' });
-
-        gltfLoader.load(
-            'models/an_island_0304224041_texture.glb',
-            (gltf) => {
-                const customIsland5 = gltf.scene;
-                customIsland5.position.set(15000, 55 * 15 + 50, 15000);
-                customIsland5.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland5);
-                const numberSprite5 = createNumberSprite(5);
-                numberSprite5.position.set(15000, 100, 15000);
-                scene.add(numberSprite5);
-                console.log("Custom GLB island 5 loaded at (15000, 55*15+50, 15000)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 5:", error)
-        );
-
-        const invisibleIsland6Geometry = new THREE.SphereGeometry(150 * 15, 32, 32 * 15);
-        const invisibleIsland6 = new THREE.Mesh(invisibleIsland6Geometry, invisibleMaterial);
-        invisibleIsland6.position.set(-5000, 15, -5000);
-        scene.add(invisibleIsland6);
-        islands.push({ mesh: invisibleIsland6, radius: 150 * 19.5, type: 'sphere' });
-
-        gltfLoader.load(
-            'models/a_massive_island_0305152131_texture.glb',
-            (gltf) => {
-                const customIsland6 = gltf.scene;
-                customIsland6.position.set(-5000, 55 * 15, -5000);
-                customIsland6.scale.set(200 * 15, 200 * 15, 200 * 15);
-                scene.add(customIsland6);
-                const numberSprite6 = createNumberSprite(6);
-                numberSprite6.position.set(-5000, 100, -5000);
-                scene.add(numberSprite6);
-                console.log("Custom GLB island 6 loaded at (-5000, 55*15, -5000)");
-            },
-            undefined,
-            (error) => console.error("Error loading GLB 6:", error)
-        );
-
-        let cameraMode = 1;
-        const cameraToggleBtn = document.getElementById('camera-toggle-btn');
-
-        function toggleCamera() {
-            cameraMode = cameraMode === 1 ? 2 : 1;
-            cameraToggleBtn.textContent = cameraMode === 1 ? 'Third-Person View' : 'First-Person View';
-        }
-
-        cameraToggleBtn.addEventListener('click', toggleCamera);
-
-        const keys = { w: false, s: false, a: false, d: false, c: false, m: false };
-        const moveSpeed = 2.86;
-        const rotationSpeed = 0.0045;
-        const baseWaveSpeed = 0.15;
-        const stationaryWaveSpeed = baseWaveSpeed * 0.05;
-        let throttle = 0;
-        const throttleRate = 0.005;
-
-        let speedKnots = 0;
-        let smoothedSpeedKnots = 0;
-        const smoothingFactor = 0.1;
-        let lastSpeedUpdateTime = performance.now();
-
-        let isFreeCamera = false;
-        let yaw = 0;
-        let pitch = 0;
-        const sensitivity = 0.002;
-        let defaultCameraOffset = new THREE.Vector3();
-        let defaultCameraRotation = new THREE.Euler();
-
-        document.addEventListener('mousedown', (e) => {
-            if (e.button === 2) {
-                renderer.domElement.requestPointerLock();
-            }
-        });
-
-        document.addEventListener('mouseup', (e) => {
-            if (e.button === 2) {
-                document.exitPointerLock();
-            }
-        });
-
-        document.addEventListener('pointerlockchange', () => {
-            if (document.pointerLockElement === renderer.domElement) {
-                isFreeCamera = true;
-                defaultCameraOffset.subVectors(camera.position, boat.position);
-                defaultCameraRotation.copy(camera.rotation);
-                yaw = camera.rotation.y;
-                pitch = camera.rotation.x;
-            } else {
-                isFreeCamera = false;
-                camera.rotation.copy(defaultCameraRotation);
-            }
-        });
-
-        document.addEventListener('mousemove', (e) => {
-            if (isFreeCamera) {
-                yaw -= e.movementX * sensitivity;
-                pitch -= e.movementY * sensitivity;
-                pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, pitch));
-                camera.rotation.order = 'YXZ';
-                camera.rotation.set(pitch, yaw, 0);
-            }
-        });
-
-        document.addEventListener('contextmenu', (e) => e.preventDefault());
-
-        const chatDisplay = document.getElementById('chat-display');
-        const chatInput = document.getElementById('chat-input');
-        let isChatFocused = false;
-
-        function addChatMessage(message, sender = "Player") {
-            console.log(`Adding chat message from ${sender}: ${message}`);
-            const messageElement = document.createElement('p');
-            messageElement.textContent = `${sender}: ${message}`;
-            chatDisplay.appendChild(messageElement);
-            chatDisplay.scrollTop = chatDisplay.scrollHeight;
-        }
-
-        function addSystemMessage(message) {
-            addChatMessage(message, "System");
-        }
-
-        addSystemMessage("Welcome to the Realistic Water Game! Press Enter to chat.");
-
-        chatInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && chatInput.value.trim() !== '') {
-                const message = chatInput.value.trim();
-                if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({
-                        type: 'chat',
-                        message: message
-                    }));
-                    chatInput.value = '';
-                } else {
-                    console.log('WebSocket not ready, please wait...');
-                    addSystemMessage('Chat unavailable: Connecting to server...');
-                }
-            } else if (e.key === 'Enter') {
-                if (document.activeElement === chatInput) {
-                    chatInput.blur();
-                }
-            }
-        });
-        
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && document.activeElement !== chatInput && document.activeElement !== document.getElementById('username-input')) {
-                chatInput.focus();
-                e.preventDefault();
-            } else if (e.key === 'Escape' && (document.activeElement === chatInput || document.activeElement === document.getElementById('username-input'))) {
-                document.activeElement.blur();
-            }
-        });
-
-        const usernameInput = document.getElementById('username-input');
-        const setUsernameBtn = document.getElementById('set-username-btn');
-
-        setUsernameBtn.addEventListener('click', () => {
-            const newUsername = usernameInput.value.trim();
-            if (newUsername) {
-                ws.send(JSON.stringify({
-                    type: 'setUsername',
-                    username: newUsername
-                }));
-                usernameInput.value = '';
-            }
-        });
-
-        usernameInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                setUsernameBtn.click();
-            }
-        });
-
-        document.addEventListener('keydown', (e) => {
-            if (document.activeElement === chatInput || document.activeElement === usernameInput) {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                    return;
-                }
-                return;
-            }
-
-            if (e.key === 'w' || e.key === 'W') keys.w = true;
-            if (e.key === 's' || e.key === 'S') keys.s = true;
-            if (e.key === 'a' || e.key === 'A') keys.a = true;
-            if (e.key === 'd' || e.key === 'D') keys.d = true;
-            if (e.key === 'c' || e.key === 'C') {
-                if (!keys.c) {
-                    keys.c = true;
-                    toggleCamera();
-                }
-            }
-            if (e.key === 'm' || e.key === 'M') {
-                if (!keys.m) {
-                    keys.m = true;
-                    toggleMute();
-                }
-            }
-        });
-
-        document.addEventListener('keyup', (e) => {
-            if (document.activeElement === chatInput || document.activeElement === usernameInput) {
-                return;
-            }
-
-            if (e.key === 'w' || e.key === 'W') keys.w = false;
-            if (e.key === 's' || e.key === 'S') keys.s = false;
-            if (e.key === 'a' || e.key === 'A') keys.a = false;
-            if (e.key === 'd' || e.key === 'D') keys.d = false;
-            if (e.key === 'c' || e.key === 'C') keys.c = false;
-            if (e.key === 'm' || e.key === 'M') keys.m = false;
-        });
-
-        const throttleBar = document.getElementById('throttle-bar');
-        const throttleIndicator = document.getElementById('throttle-indicator');
-        const barHeight = throttleBar.offsetHeight;
-
-        function updateThrottleUI() {
-            const position = ((throttle + 1) / 2) * (barHeight - throttleIndicator.offsetHeight);
-            throttleIndicator.style.top = `${barHeight - position - (throttleIndicator.offsetHeight / 2)}px`;
-        }
-
-        const positionDisplay = document.getElementById('position-display');
-        function updatePositionDisplay() {
-            const posX = boat.position.x.toFixed(2);
-            const posY = boat.position.y.toFixed(2);
-            const posZ = boat.position.z.toFixed(2);
-            positionDisplay.textContent = `X: ${posX}, Y: ${posY}, Z: ${posZ}`;
-        }
-
-        const speedMeter = document.getElementById('speed-meter');
-        function updateSpeedMeter() {
-            const currentTime = performance.now();
-            speedKnots = Math.abs(throttle) * 25;
-            speedKnots = Math.min(speedKnots, 25);
-            smoothedSpeedKnots = (smoothingFactor * speedKnots) + ((1 - smoothingFactor) * smoothedSpeedKnots);
-            if (currentTime - lastSpeedUpdateTime >= 300) {
-                speedMeter.textContent = `${Math.round(smoothedSpeedKnots)} knots`;
-                lastSpeedUpdateTime = currentTime;
-            }
-        }
-
-        function checkCollision(newPosition) {
-            const boatRadius = BOAT_RADIUS;
-            for (const island of islands) {
-                if (island.type === 'sphere') {
-                    const dx = newPosition.x - island.mesh.position.x;
-                    const dz = newPosition.z - island.mesh.position.z;
-                    const distance = Math.sqrt(dx * dx + dz * dz);
-                    if (distance < boatRadius + island.radius) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        function checkBoatCollision(newPosition) {
-            const boatRadius = BOAT_RADIUS;
-            for (const [id, player] of otherPlayers) {
-                const dx = newPosition.x - player.position.x;
-                const dz = newPosition.z - player.position.z;
-                const distance = Math.sqrt(dx * dx + dz * dz);
-                if (distance < boatRadius * 2) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        let time = 0;
-        function update() {
-            time += 0.01;
-
-            timeOfDay = (timeOfDay + 0.01) % dayNightCycle;
-            const timeFraction = timeOfDay / dayNightCycle;
-            const dayNightPhase = Math.sin(timeFraction * Math.PI * 2);
-
-            const skyColor = new THREE.Color().lerpColors(nightColor, dayColor, (dayNightPhase + 1) / 2);
-            renderer.setClearColor(skyColor, 1);
-
-            const lightIntensity = (dayNightPhase + 1) / 2;
-            ambientLight.intensity = 0.1 + lightIntensity * 0.4;
-            directionalLight.intensity = lightIntensity;
-
-            const starOpacity = Math.max(0, -dayNightPhase);
-            starMaterial.opacity = starOpacity;
-            for (let i = 0; i < starCount; i++) {
-                starGeometry.attributes.opacity.array[i] = starOpacity;
-            }
-            starGeometry.attributes.opacity.needsUpdate = true;
-
-           const heading = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
-            const backDirection = new THREE.Vector3(0, 0, 1).applyQuaternion(boat.quaternion);
-        
-            if (isInitialized) {
-                if (keys.w && !keys.s) {
-                    throttle = Math.min(throttle + throttleRate, 1);
-                } else if (keys.s && !keys.w) {
-                    throttle = Math.max(throttle - throttleRate, -1);
-                }
-        
-                if (keys.a) boat.rotation.y += rotationSpeed;
-                if (keys.d) boat.rotation.y -= rotationSpeed;
-        
-                const newPosition = boat.position.clone();
-                newPosition.addScaledVector(heading, moveSpeed * throttle);
-        
-                const collidesWithIsland = checkCollision(newPosition);
-                const collidesWithBoat = checkBoatCollision(newPosition);
-        
-                if (!collidesWithIsland && !collidesWithBoat) {
-                    boat.position.x = newPosition.x;
-                    boat.position.z = newPosition.z;
-                    boat.position.y = 10;
-                }
-        
-                if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({
-                        type: 'update',
-                        position: { x: boat.position.x, y: boat.position.y, z: boat.position.z },
-                        rotation: { x: boat.rotation.x, y: boat.rotation.y, z: boat.rotation.z }
-                    }));
-                }
-            }
-            water.position.x = boat.position.x;
-            water.position.z = boat.position.z;
-            water.position.y = 0;
-
-            seafloor.position.x = boat.position.x;
-            seafloor.position.z = boat.position.z;
-            seafloor.position.y = -50;
-
-            waterMaterial.uniforms.waveSpeed.value = Math.abs(throttle) > 0 ? baseWaveSpeed : stationaryWaveSpeed;
-
-            const radius = 50;
-            const heightVariation = 5;
-            seagull.position.x = boat.position.x + radius * Math.cos(time * 0.5);
-            seagull.position.z = boat.position.z + radius * Math.sin(time * 0.5);
-            seagull.position.y = boat.position.y + seagullBaseHeight + heightVariation * Math.sin(time * 1.5);
-
-            if (Math.floor(time * 10) % 10 === 0) {
-                console.log("Seagull Y position:", seagull.position.y);
-            }
-
-            const dx = -radius * Math.sin(time * 0.5);
-            const dz = radius * Math.cos(time * 0.5);
-            const angle = Math.atan2(dx, dz);
-            seagull.rotation.y = angle;
-
-            const wingFlapAngle = Math.sin(time * 5) * 0.5;
-            seagull.userData.leftWing.rotation.z = wingFlapAngle;
-            seagull.userData.rightWing.rotation.z = -wingFlapAngle;
-
-            clouds.forEach((cloud, index) => {
-                cloud.position.x = cloud.userData.initialX + Math.sin(time * 0.05 + cloud.userData.phaseOffset) * 200 * spreadFactor;
-                cloud.position.y = cloud.userData.initialY + Math.sin(time * 0.03 + cloud.userData.phaseOffset) * 10;
-                cloud.position.z = cloud.userData.initialZ + Math.cos(time * 0.05 + cloud.userData.phaseOffset) * 200 * spreadFactor;
-                cloud.rotation.y += 0.001;
-            });
-
-            fishList.forEach((fish, index) => {
-                const speed = fish.userData.speed;
-                const phase = time * speed + fish.userData.phaseOffset;
-                fish.position.x = midPoint.x + fish.userData.initialX + Math.sin(phase) * 50;
-                fish.position.z = midPoint.z + fish.userData.initialZ + Math.cos(phase) * 50;
-                fish.position.y = fish.userData.initialY + Math.sin(phase * 0.5) * 1;
-
-                if (index === 0 && Math.floor(time * 10) % 10 === 0) {
-                    console.log(`Fish ${index} position: X=${fish.position.x.toFixed(2)}, Y=${fish.position.y.toFixed(2)}, Z=${fish.position.z.toFixed(2)}`);
-                }
-
-                if (Math.floor(time * 10) % 50 === 0) {
-                    console.log(`Fish ${index} position: X=${fish.position.x.toFixed(2)}, Y=${fish.position.y.toFixed(2)}, Z=${fish.position.z.toFixed(2)}`);
-                }
-
-                const dxFish = Math.cos(phase) * speed * 50;
-                const dzFish = -Math.sin(phase) * speed * 50;
-                const fishAngle = Math.atan2(dxFish, dzFish);
-                fish.rotation.y = fishAngle;
-
-                const tailWiggle = Math.sin(time * 5 + fish.userData.phaseOffset) * 0.3;
-                fish.userData.tail.rotation.y = tailWiggle;
-            });
-
-            if (isFreeCamera) {
-                    camera.position.copy(boat.position).add(defaultCameraOffset);
-                } else {
-                    if (cameraMode === 1) {
-                        const cameraDistance = 150;
-                        const cameraHeight = 80;
-                        camera.position.copy(boat.position)
-                            .addScaledVector(backDirection, cameraDistance)
-                            .add(new THREE.Vector3(0, cameraHeight, 0));
-                        camera.lookAt(boat.position.clone().addScaledVector(heading, 10));
-                    } else if (cameraMode === 2) {
-                        const fpCameraHeight = 65;
-                        const fpCameraOffset = 40;
-                        camera.position.copy(boat.position)
-                            .addScaledVector(heading, fpCameraOffset)
-                            .add(new THREE.Vector3(0, fpCameraHeight, 0));
-                        const lookAtPoint = new THREE.Vector3()
-                            .copy(boat.position)
-                            .addScaledVector(heading, 1000)
-                            .add(new THREE.Vector3(0, fpCameraHeight, 0));
-                        camera.lookAt(lookAtPoint);
-                    }
-                }
-
-            waterMaterial.uniforms.time.value = time;
-            waterMaterial.uniforms.playerPos.value.copy(boat.position);
-            camera.getWorldDirection(waterMaterial.uniforms.cameraDir.value);
-
-            boat.rotation.z = Math.sin(time) * 0.05;
-            boat.rotation.x = Math.cos(time * 0.5) * 0.03;
-
-            updateThrottleUI();
-            updateSpeedMeter();
-            updatePositionDisplay();
-
-            if (Math.floor(time * 10) % 50 === 0) {
-                console.log(`Current number of other players: ${otherPlayers.size}`);
-                if (otherPlayers.size > 0) {
-                    otherPlayers.forEach((player, id) => {
-                        console.log(`Player ${id} position:`, player.boat.position);
-                    });
-                }
-            }
-
-            renderer.render(scene, camera);
-            requestAnimationFrame(update);
-        }
-
-        update();
-
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-    </script>
-</body>
-</html>
- -->
